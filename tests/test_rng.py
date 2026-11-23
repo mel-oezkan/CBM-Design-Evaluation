@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 import torch
 
+from cbm_eval.backbones.efficientnet import EfficientNetBackbone
 from cbm_eval.backbones.inception import InceptionBackbone
 from cbm_eval.backbones.toy import ToyBackbone
 from cbm_eval.pipeline import run
@@ -54,12 +55,13 @@ def test_a_backbone_that_draws_while_encoding_does_not_shift_the_run(base_cfg, m
     _same_run(run(cfg, save=False), run(cfg, save=False))
 
 
-def test_building_inception_draws_nothing():
+@pytest.mark.parametrize("backbone", [InceptionBackbone, EfficientNetBackbone])
+def test_building_a_lazy_backbone_draws_nothing(backbone):
     """Its layers initialize from the global RNG before the weights load; that must not shift a run,
     whether the build happens during feature extraction (cold) or in ``encoder()`` (fine-tuning)."""
     seed_everything(0)
     before = rng_state()
-    InceptionBackbone(weights=None).encoder()
+    backbone(weights=None).encoder()
     assert rng_state() == before
 
 

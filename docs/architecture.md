@@ -15,7 +15,7 @@ before generation because the concept layer is built from the aligned concepts.
 <div class="cbm-row cbm-inputs" markdown>
 [**Experiment configs**<span>Anchors and ablations</span>](configs.md){.cbm-node}
 [**Datasets**<span>Waterbirds, CUB, MetaShift, synthetic</span>](components.md#datasets){.cbm-node}
-[**Backbones**<span>CLIP, DINOv2, ResNet, Inception, toy</span>](components.md#backbones){.cbm-node}
+[**Backbones**<span>CLIP, DINOv2, ResNet, Inception, EfficientNet, toy</span>](components.md#backbones){.cbm-node}
 [**Instances**<span>Optional: image → bag of segments</span>](components.md#instance-sources){.cbm-node .cbm-optional}
 </div>
 <div class="cbm-arrow"></div>
@@ -94,7 +94,7 @@ patch features.
 |---|---|
 | Experiment configs | `configs/anchors/*.yaml`, `configs/ablations/*.yaml`, `src/cbm_eval/config.py` |
 | Datasets | `data/` — `waterbirds`, `cub`, `metashift`, `synthetic` |
-| Backbones | `backbones/` — `clip` (OpenCLIP), `dinov2`, `resnet`, `inception` (Inception-v3), `toy` |
+| Backbones | `backbones/` — `clip` (OpenCLIP), `dinov2`, `resnet`, `inception` (Inception-v3), `efficientnet`, `toy` |
 | Pipeline builder | `pipeline.py` (+ `registry.py`, `context.py`) |
 | Stage modules | `stages/` — one ABC per stage in `stages/base.py` |
 | Trained CBM | `model.py` — weights + cached concept scores, saved to `runs/<run_id>-s<seed>/` |
@@ -126,7 +126,7 @@ How the stages divide the work:
 - **Training** fits on cached frozen features by default. With `finetune: {epochs, lr, optimizer,
   momentum, weight_decay, lr_step, lr_gamma, batch_size, patience, augment, num_workers, input, precision,
   channels_last, compile}` it also
-  trains the backbone end to end (backbones with `trainable = True`: `inception`, `toy`): images go
+  trains the backbone end to end (backbones with `trainable = True`: `inception`, `efficientnet`, `toy`): images go
   through a trainable copy of the encoder, optimized with the concept layer (x → c phase of
   `independent`/`sequential`) or with layer and head (`joint`). Afterwards the run's inputs, and so
   every evaluator, use the fine-tuned encoder's features; it is saved as `runs/<run>/encoder.pt`.

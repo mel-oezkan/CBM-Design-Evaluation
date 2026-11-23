@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from cbm_eval.backbones.efficientnet import EfficientNetBackbone
 from cbm_eval.backbones.inception import InceptionBackbone
 from cbm_eval.backbones.toy import ToyBackbone
 from cbm_eval.data.cub import CUB
@@ -59,6 +60,8 @@ CASES = {
     "inception": (InceptionBackbone, lambda **kw: InceptionBackbone(**kw), lambda o: o.cache_key(),
                   {"weights": None, "image_size": 331, "mean": [0.5, 0.5, 0.5], "std": [2.0, 2.0, 2.0],
                    "eval_resize": False}, {}),  # weights load lazily, so nothing is downloaded
+    "efficientnet": (EfficientNetBackbone, lambda **kw: EfficientNetBackbone(**kw), lambda o: o.cache_key(),
+                     {"model": "efficientnet_b3", "weights": None, "image_size": 256}, {}),  # weights load lazily
     "grounding_dino": (GroundingDINOScorer, lambda **kw: GroundingDINOScorer(**kw), lambda o: o.cache_key(),
                        {"model": "IDEA-Research/grounding-dino-base", "box_threshold": 0.4, "concepts_per_prompt": 4},
                        {"batch_size": BATCHING["batch_size"]}),

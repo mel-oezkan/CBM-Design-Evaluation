@@ -1,0 +1,41 @@
+# Koh et al. 2020, CUB, JOINT bottleneck, fine-tuned end to end as cub_koh2020.yaml, but on a light
+# backbone: EfficientNet-B0 (ImageNet, 224 px, ~0.4 GFLOPs and 5.3M parameters per image) instead of
+# Inception-v3 (299 px, ~5.7 GFLOPs, 24M parameters). Not a reproduction of the paper's numbers
+# (Table 1: 0.199 task error, Table 2: 0.031 concept error); it tests whether the recipe holds on a
+# cheaper encoder.
+#
+# Same as cub_koh2020.yaml: data, split, 112 concepts, the joint loss and its weighting, one SGD setup
+#   for encoder and heads, train + val, selection by running training task accuracy, patience 100.
+# Differs from cub_koh2020.yaml:
+#   - backbone EfficientNet-B0 at 224 px with ImageNet normalization; eval images resized to 224 x 224.
+#     The encoder's own dropout (0.2, EfficientNet's classifier dropout) replaces Inception's 0.5.
+#   - no auxiliary head (`aux:`): EfficientNet has no auxiliary classifier to tap.
+#   - the SGD learning rate is the authors' Inception value, not tuned for EfficientNet.
+name: cub_koh2020_efficientnet
+dataset: {name: cub, root: data/CUB_200_2011, majority_vote: koh, split_dir: data/CUB_processed/class_attr_data_10}
+backbone: {name: efficientnet, model: efficientnet_b0}
+stages:
+  discovery: {name: dataset}
+  filtering: [{name: rules, remove_class_names: false, max_words: 10}]
+  generation: {name: logits, raw: true, standardize: false, init_std: 0.1}  # dropout: the encoder's own
+  alignment: {name: human}
+  predictor: {name: dense}
+  training:
+    name: joint_weighted
+    concept_weight: 1.12
+    normalize_loss: true
+    optimizer: sgd
+    lr: 0.001
+    momentum: 0.9
+    weight_decay: 0.0004
+    batch_size: 64
+    select: train_acc
+    train_on_val: true
+    device: auto
+    finetune: {epochs: 1000, lr: 0.001, optimizer: sgd, momentum: 0.9, weight_decay: 0.0004, batch_size: 64,
+               patience: 100, num_workers: 8}
+evaluation:
+  - {name: shift, splits: [test]}
+  - {name: concepts}
+  - {name: leakage}
+paths: {cache: .cache, runs: runs/cub_koh2020_efficientnet, results: results/cub_koh2020_efficientnet.jsonl}

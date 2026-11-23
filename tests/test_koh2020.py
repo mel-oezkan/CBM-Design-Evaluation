@@ -126,3 +126,27 @@ def test_frozen_koh2020_anchors_run_on_fake_cub(cub_root, tmp_path, anchor, monk
     assert 0 <= res.metrics["concepts.test.concept_error"] <= 1
     log = res.cbm.train_log
     assert ("joint_train_acc" if anchor == "cub_koh2020_frozen" else "concept_train_acc") in log
+
+
+def test_efficientnet_koh2020_anchor_fine_tunes_on_fake_cub(cub_root, tmp_path):
+    cfg = load_config("configs/anchors/cub_koh2020_efficientnet.yaml")
+    finetune = cfg.stages["training"]["finetune"] | {"epochs": 2, "patience": 1, "num_workers": 0, "batch_size": 4}
+    cfg = cfg.with_overrides({
+        "dataset": {"name": "cub", "root": str(cub_root), "majority_vote": "koh", "min_class_count": 1,
+                    "val_fraction": 0.3},
+        "backbone.weights": None, "backbone.image_size": 64,  # random init: no download
+        "stages.training.finetune": finetune, "stages.training.device": "cpu", "device": "cpu",  # issue #61
+        "paths": {"cache": str(tmp_path / "cache"), "runs": str(tmp_path / "runs"),
+                  "results": str(tmp_path / "r.jsonl")},
+    })
+    res = run(cfg, save=False)
+    assert res.cbm.encoder is not None and res.cbm.train_log["finetune_epochs"] >= 1
+    assert 0 <= res.metrics["shift.test.acc"] <= 1
+    assert 0 <= res.metrics["concepts.test.concept_error"] <= 1
+
+
+def test_efficientnet_needs_a_known_model():
+    from cbm_eval.backbones.efficientnet import EfficientNetBackbone
+
+    with pytest.raises(ValueError, match="backbone.model"):
+        EfficientNetBackbone(model="efficientnet_b9")
