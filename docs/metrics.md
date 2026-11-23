@@ -23,3 +23,7 @@ All metrics are prefixed by their evaluator name, e.g. `shift.test.wga`.
 - `faithfulness`: deletion / insertion AUC (`dauc`, `iauc`, with `*_random` controls),
   `top1_insertion` and `top5_deletion` over segments ranked by their contribution to the
   prediction. Bag-aware heads (`predictor: mil`) only.
+- `linear_probe`: a reference without a bottleneck. It fits logistic regression on the run's image
+  features (train split), chooses the L2 weight from `l2` by accuracy on `select_split`, and reports
+  `shift`'s accuracy keys for `splits` plus the chosen `l2`. This is LaBo's main baseline; compare
+  `linear_probe.test.acc` with `shift.test.acc` of the same row.
