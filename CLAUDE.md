@@ -9,6 +9,7 @@ file covers the rules for changing the code without breaking the architecture.
 ```bash
 uv sync                      # core + dev (pytest); `uv sync --all-extras` for CLIP / HF / Claude
 uv run pytest -q             # fully offline, ~5 s; must stay green and offline
+uv run pre-commit install    # once per clone: ruff-formats staged Python files on commit
 uv run --group docs properdocs build --strict   # docs site; must build without warnings
 uv run cbm-eval list         # every registered component, per registry
 uv run cbm-eval run configs/anchors/synthetic.yaml --seeds 0
