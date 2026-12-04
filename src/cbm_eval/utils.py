@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import random
 from contextlib import contextmanager
 from pathlib import Path
@@ -9,6 +10,8 @@ from typing import Any, Iterator
 
 import numpy as np
 import torch
+
+from .cache import PARTIAL
 
 
 def seed_everything(seed: int) -> None:
@@ -54,6 +57,26 @@ def stable_hash(obj: Any, n: int = 12) -> str:
     return hashlib.sha1(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()[:n]
 
 
+@contextmanager
+def atomic_path(path: str | Path) -> Iterator[Path]:
+    """A temporary sibling of ``path`` to write to; it replaces ``path`` only if the block finishes. A
+    write cut off by a crash or a timeout leaves no file at ``path``, so the next run recomputes instead
+    of reading a truncated cache. The name holds the process id, so parallel writers never share one."""
+    path = Path(path)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}{PARTIAL}")
+    try:
+        yield tmp
+        os.replace(tmp, path)  # atomic on POSIX: readers see the old file or the whole new one
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def atomic_save(obj: Any, path: str | Path) -> None:
+    """``torch.save`` that never leaves a partial file at ``path`` (see ``atomic_path``)."""
+    with atomic_path(path) as tmp:
+        torch.save(obj, tmp)
+
+
 class JsonCache:
     """Tiny on-disk cache for expensive, deterministic-ish calls (LLM responses, KB lookups)."""
 
@@ -67,7 +90,8 @@ class JsonCache:
 
     def set(self, key: Any, value: Any) -> None:
         f = self.path / f"{stable_hash(key, 20)}.json"
-        f.write_text(json.dumps({"key": key, "value": value}, default=str))
+        with atomic_path(f) as tmp:
+            tmp.write_text(json.dumps({"key": key, "value": value}, default=str))
 
 
 def standardize(x: torch.Tensor, mean: torch.Tensor | None = None, std: torch.Tensor | None = None):

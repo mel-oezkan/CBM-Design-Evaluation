@@ -145,8 +145,9 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("list", help="list registered components").set_defaults(func=cmd_list)
 
     c = sub.add_parser("cache", help="manage the on-disk cache").add_subparsers(dest="cache_cmd", required=True)
-    cp = c.add_parser("prune", help="delete augmented views and patch features that no run used for some days "
-                                    "(clean features and LLM/VLM caches stay)")
+    cp = c.add_parser("prune", help="delete augmented views and patch features that no run used for some days, "
+                                    "and stale .partial files of cut-off writes (clean features and LLM/VLM "
+                                    "caches stay)")
     cp.add_argument("--cache", default=DEFAULT_PATHS["cache"], help="cache directory (paths.cache)")
     cp.add_argument("--unused-days", type=float, default=cache.DEFAULT_UNUSED_DAYS)
     cp.add_argument("--dry-run", action="store_true", help="list what would be deleted, delete nothing")

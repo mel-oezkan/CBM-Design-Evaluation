@@ -41,6 +41,11 @@ that no run used for 5 days (`--unused-days`; `--dry-run` only lists them). Clea
 LLM/VLM caches have no marker and are never deleted. Deleting a cache does not change results: the
 next run that needs it extracts it again.
 
+Every cache file is written to a temporary `<file>.<pid>.partial` next to it and renamed when it is
+complete. A run killed during a write (a crash, or a Modal job stopped at its time limit) leaves only
+the `.partial` file, which no run reads: the next run computes the cache again. `cbm-eval cache prune`
+also deletes `.partial` files older than `--unused-days`, anywhere in the cache.
+
 | Cache | Size (CUB) | Pruned when unused |
 |---|---|---|
 | Clean features, one vector per image | ~35–100 MB per backbone | no |

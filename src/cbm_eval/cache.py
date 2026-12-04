@@ -6,6 +6,10 @@ marker file next to it (``<file>.last_used``). ``prune`` deletes every marked fi
 older than ``unused_days``. Files without a marker (clean features, LLM/VLM answers, instances) are
 never deleted. Deleting a cache never changes results: the next run that needs it extracts it again.
 
+Cache files are written to a ``<file>.<pid>.partial`` sibling and renamed when complete
+(``utils.atomic_path``). A write killed mid-way (a Modal timeout) leaves only that ``.partial`` file,
+which no run reads; ``prune`` deletes the ones older than ``unused_days`` anywhere in the cache.
+
 Standard library only, so a minimal container (``scripts/cache_prune_modal.py``) can run it.
 """
 
@@ -18,6 +22,7 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 MARKER = ".last_used"
+PARTIAL = ".partial"  # suffix of a cache file still being written (``utils.atomic_path``)
 DEFAULT_UNUSED_DAYS = 5.0
 
 
@@ -47,7 +52,8 @@ def _last_used(marker: Path) -> datetime | None:
 
 def prune(cache_dir: str | Path, unused_days: float = DEFAULT_UNUSED_DAYS, now: datetime | None = None,
           dry_run: bool = False) -> list[Path]:
-    """Delete the marked cache files under ``cache_dir/features`` not used for ``unused_days``; return them.
+    """Delete the marked cache files under ``cache_dir/features`` not used for ``unused_days``, and the
+    ``.partial`` files of cut-off writes anywhere under ``cache_dir`` older than that; return them.
 
     A views file without a marker (written before markers existed) gets one now, so it goes after
     ``unused_days`` more without use. A marker whose file is gone is removed. With ``dry_run``
@@ -55,8 +61,15 @@ def prune(cache_dir: str | Path, unused_days: float = DEFAULT_UNUSED_DAYS, now: 
     root, now = Path(cache_dir) / "features", _now(now)
     cutoff = now - timedelta(days=unused_days)
     removed: list[Path] = []
-    if not root.is_dir():
-        return removed
+    for partial in sorted(Path(cache_dir).rglob(f"*{PARTIAL}")):  # a fresh one may be a running job's: keep it
+        try:
+            stale = datetime.fromtimestamp(partial.stat().st_mtime, timezone.utc) < cutoff
+        except OSError:
+            continue
+        if stale:
+            removed.append(partial)
+            if not dry_run:
+                partial.unlink(missing_ok=True)
     for marker in sorted(root.rglob(f"*{MARKER}")):
         data = marker.with_name(marker.name.removesuffix(MARKER))
         if not data.exists():
