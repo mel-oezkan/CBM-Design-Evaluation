@@ -29,7 +29,7 @@ classic CBM: the dataset's annotated concepts, trained on those annotations, wit
 head on top.
 
 ```python title="examples/quickstart.py"
---8<-- "examples/quickstart.py:config"
+--8 < --"examples/quickstart.py:config"
 ```
 
 `from_dict` checks the top-level keys and the stage names. A component's kwargs fail when that
@@ -41,7 +41,7 @@ use `cfg.with_overrides({"stages.predictor.lam": 0.01})`; it returns a new confi
 ## Train and evaluate
 
 ```python
---8<-- "examples/quickstart.py:run"
+--8 < --"examples/quickstart.py:run"
 ```
 
 `run` does what `cbm-eval run` does for one seed ([how a run works](how-it-works.md)): it builds
@@ -66,7 +66,7 @@ The CBM reads backbone features, not images. `ctx.inputs(split)` returns them fo
 (`train`, `val`, `test` or an `eval_datasets:` alias):
 
 ```python
---8<-- "examples/quickstart.py:predict"
+--8 < --"examples/quickstart.py:predict"
 ```
 
 With `instances:` in the config, `x` is an `(N, M, D)` bag of instances and `bag` marks the real
@@ -80,7 +80,7 @@ each image, and `values` holds the replacements. This loop replaces the `k` conc
 least sure of by their true labels:
 
 ```python
---8<-- "examples/quickstart.py:intervene"
+--8 < --"examples/quickstart.py:intervene"
 ```
 
 ```text
@@ -101,7 +101,7 @@ The head maps concepts to classes. For a linear head on `generation: scores`, it
 `(C, K)`: one row per class, one column per concept.
 
 ```python
---8<-- "examples/quickstart.py:weights"
+--8 < --"examples/quickstart.py:weights"
 ```
 
 ```text
@@ -122,7 +122,7 @@ Every run appends one row to the results file. Load the rows as a DataFrame and 
 [`cbm_eval.analysis`][cbm_eval.analysis], as `cbm-eval analyze` does:
 
 ```python
---8<-- "examples/quickstart.py:analyze"
+--8 < --"examples/quickstart.py:analyze"
 ```
 
 ```text
@@ -145,7 +145,7 @@ its class or from its registered name, and call that method yourself. Stages rea
 `Context`, so build one first:
 
 ```python title="examples/one_stage.py"
---8<-- "examples/one_stage.py:stage"
+--8 < --"examples/one_stage.py:stage"
 ```
 
 ```text

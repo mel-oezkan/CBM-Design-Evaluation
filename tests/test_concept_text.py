@@ -14,14 +14,20 @@ from cbm_eval.stages.discovery import DatasetDiscovery
 from cbm_eval.structures import ConceptSet
 
 
-@pytest.mark.parametrize("name, text", [
-    ("has_bill_shape::curved_(up_or_down)", "curved (up or down) bill shape"),
-    ("has_wing_color::blue", "blue wing color"),
-    ("has_size::small_(5_-_9_in)", "small (5 - 9 in) size"),
-    ("has_bill_length::about_the_same_as_head", "about the same as head bill length"),
-    ("has_shape::duck-like", "duck-like shape"),
-    ("wing", "wing"),  # not a CUB key: kept
-])
+@pytest.mark.parametrize(
+    "name, text",
+    [
+        ("has_bill_shape::curved_(up_or_down)", "curved (up or down) bill shape"),
+        ("has_wing_color::blue", "blue wing color"),
+        ("has_size::small_(5_-_9_in)", "small (5 - 9 in) size"),
+        (
+            "has_bill_length::about_the_same_as_head",
+            "about the same as head bill length",
+        ),
+        ("has_shape::duck-like", "duck-like shape"),
+        ("wing", "wing"),  # not a CUB key: kept
+    ],
+)
 def test_readable_cub_attribute(name, text):
     assert readable_attribute(name) == text
 
@@ -42,7 +48,9 @@ def test_dataset_discovery_text_is_opt_in(cub_root):
     names = ctx.dataset.concept_names
     plain = DatasetDiscovery().discover(ctx)
     assert plain.names == names and plain.texts == names
-    assert all("text" not in m for m in plain.meta)  # default: meta exactly as before the option existed
+    assert all(
+        "text" not in m for m in plain.meta
+    )  # default: meta exactly as before the option existed
     assert plain.text_key() == names
 
     readable = DatasetDiscovery(text="readable", extra=["red eye"]).discover(ctx)
@@ -56,19 +64,26 @@ def test_dataset_discovery_text_is_opt_in(cub_root):
 
 def test_text_encoders_read_texts():
     seen = []
-    ctx = SimpleNamespace(encode_text=lambda texts: seen.append(texts) or torch.ones(len(texts), 3))
-    concepts = ConceptSet(["has_wing_color::blue", "beak"], meta=[{"text": "blue wing color"}, {}])
+    ctx = SimpleNamespace(
+        encode_text=lambda texts: seen.append(texts) or torch.ones(len(texts), 3)
+    )
+    concepts = ConceptSet(
+        ["has_wing_color::blue", "beak"], meta=[{"text": "blue wing color"}, {}]
+    )
     concept_embeddings(concepts, ctx)
     assert seen == [["blue wing color", "beak"]]
 
 
-READABLE = ConceptSet(["has_wing_color::blue", "beak"], meta=[{"text": "blue wing color"}, {}])
+READABLE = ConceptSet(
+    ["has_wing_color::blue", "beak"], meta=[{"text": "blue wing color"}, {}]
+)
 
 
 def _recording_ctx(seen, **kw):
     def encode_text(texts, which="teacher"):
         seen.append(list(texts))
         return torch.ones(len(texts), 3)
+
     return SimpleNamespace(encode_text=encode_text, concepts=READABLE, **kw)
 
 
@@ -76,7 +91,9 @@ def test_alignments_read_texts():
     from cbm_eval.stages.alignment import SegmentCLIPAlignment, WeightAlignment
 
     seen = []
-    WeightAlignment().fit(READABLE, _recording_ctx(seen, backbone=SimpleNamespace(has_text=True)))
+    WeightAlignment().fit(
+        READABLE, _recording_ctx(seen, backbone=SimpleNamespace(has_text=True))
+    )
     SegmentCLIPAlignment().fit(READABLE, _recording_ctx(seen, instance_source=object()))
     assert seen == [READABLE.texts] * 2
 
@@ -99,8 +116,15 @@ def test_detectors_read_texts(tmp_path):
     image = Image.new("RGB", (8, 8))
     seen, det = [], _RecordingDetector()
     teacher = SimpleNamespace(features=torch.ones(2, 3))
-    ctx = _recording_ctx(seen, samples=lambda split: [0, 0], teacher_split=lambda split: teacher, device="cpu")
-    GroundedBoxes(top_k=1, detector=det).prepare(ctx, "train")  # ranks concepts per image by the teacher's text
+    ctx = _recording_ctx(
+        seen,
+        samples=lambda split: [0, 0],
+        teacher_split=lambda split: teacher,
+        device="cpu",
+    )
+    GroundedBoxes(top_k=1, detector=det).prepare(
+        ctx, "train"
+    )  # ranks concepts per image by the teacher's text
     assert seen == [READABLE.texts]
     src = GroundedBoxes(top_k=None, detector=det)  # prompts every concept
     src.prepare(ctx, "train")
@@ -110,7 +134,10 @@ def test_detectors_read_texts(tmp_path):
     image.save(tmp_path / "a.png")
     scorer = GroundingDINOScorer()
     scorer.detector = det = _RecordingDetector()
-    ctx = SimpleNamespace(split=lambda split: SimpleNamespace(paths=[str(tmp_path / "a.png")]), device="cpu")
+    ctx = SimpleNamespace(
+        split=lambda split: SimpleNamespace(paths=[str(tmp_path / "a.png")]),
+        device="cpu",
+    )
     scorer._detect(READABLE, ctx, "val")
     assert det.prompts == [READABLE.texts]
 

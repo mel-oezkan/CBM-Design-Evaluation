@@ -16,8 +16,11 @@ class StubTransport:
 
     def create(self, **kw):
         self.calls.append(kw)
-        return SimpleNamespace(stop_reason=self.stop_reason, stop_details=None,
-                               content=[SimpleNamespace(type="text", text=self.text)])
+        return SimpleNamespace(
+            stop_reason=self.stop_reason,
+            stop_details=None,
+            content=[SimpleNamespace(type="text", text=self.text)],
+        )
 
 
 def test_complete_responses_are_cached(tmp_path):
@@ -28,8 +31,12 @@ def test_complete_responses_are_cached(tmp_path):
     assert len(stub.calls) == 1
 
 
-@pytest.mark.parametrize("stop_reason, match", [("max_tokens", "raise `max_tokens`"), ("refusal", "refused")])
-def test_cut_off_or_refused_responses_raise_and_are_not_cached(tmp_path, stop_reason, match):
+@pytest.mark.parametrize(
+    "stop_reason, match", [("max_tokens", "raise `max_tokens`"), ("refusal", "refused")]
+)
+def test_cut_off_or_refused_responses_raise_and_are_not_cached(
+    tmp_path, stop_reason, match
+):
     stub = StubTransport(stop_reason=stop_reason, text="- feathers\n- be")
     client = ClaudeClient(max_tokens=16, cache_dir=tmp_path, client=stub)
     with pytest.raises(RuntimeError, match=match):
@@ -41,7 +48,9 @@ def test_discovery_passes_max_tokens(tmp_path, monkeypatch):
     from cbm_eval.stages import discovery
 
     stub = StubTransport()
-    monkeypatch.setattr(discovery, "ClaudeClient", lambda **kw: ClaudeClient(client=stub, **kw))
+    monkeypatch.setattr(
+        discovery, "ClaudeClient", lambda **kw: ClaudeClient(client=stub, **kw)
+    )
     ctx = SimpleNamespace(cache_dir=tmp_path, class_names=["sparrow"])
     LLMDiscovery(prompts=["features"], max_tokens=123).discover(ctx)
     assert stub.calls[0]["max_tokens"] == 123

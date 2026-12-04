@@ -22,7 +22,9 @@ class FeatureSplit:
     groups: torch.Tensor | None = None  # (N,) group id = label * n_attrs + attr
     concept_labels: torch.Tensor | None = None  # (N, K_h) in {0, 1}
     patch_features: torch.Tensor | None = None  # (N, P, D)
-    part_masks: torch.Tensor | None = None  # (N, K_h, P) bool: where each annotated concept is
+    part_masks: torch.Tensor | None = (
+        None  # (N, K_h, P) bool: where each annotated concept is
+    )
     paths: list[str] | None = None  # image paths, for VLM discovery
 
     def __len__(self) -> int:
@@ -40,7 +42,9 @@ class PartSplit:
     points: torch.Tensor  # (N, Q, max_points, 2) normalized (x, y); NaN if not visible
     keypoint_groups: list[str]
     concept_keypoints: torch.Tensor  # (K_h, Q) bool
-    segs: torch.Tensor | None = None  # (N, G, S, S) bool; all False if the image has no mask for a part
+    segs: torch.Tensor | None = (
+        None  # (N, G, S, S) bool; all False if the image has no mask for a part
+    )
     seg_groups: list[str] = field(default_factory=list)
     concept_segs: torch.Tensor | None = None  # (K_h, G) bool
 
@@ -65,7 +69,9 @@ class Bag:
         return Bag(self.mask[idx], None if self.area is None else self.area[idx])
 
     def to(self, device) -> "Bag":
-        return Bag(self.mask.to(device), None if self.area is None else self.area.to(device))
+        return Bag(
+            self.mask.to(device), None if self.area is None else self.area.to(device)
+        )
 
     def rows(self, x: torch.Tensor) -> torch.Tensor:
         """(N, M, D) -> the (n_real, D) rows of real instances."""
@@ -109,7 +115,9 @@ class InstanceSplit:
     area: torch.Tensor  # (N, M) share of the image
     teacher_features: torch.Tensor | None = None  # (N, M, D_t)
     regions: torch.Tensor | None = None  # (N, M, G*G) bool
-    concepts: torch.Tensor | None = None  # (N, M) index of the concept that proposed a segment, -1 if none
+    concepts: torch.Tensor | None = (
+        None  # (N, M) index of the concept that proposed a segment, -1 if none
+    )
     grid_aligned: bool = False
 
     def __len__(self) -> int:
@@ -164,4 +172,8 @@ class ConceptSet:
         )
 
     def to_json(self) -> dict[str, Any]:
-        return {"names": self.names, "meta": self.meta, "has_vectors": self.vectors is not None}
+        return {
+            "names": self.names,
+            "meta": self.meta,
+            "has_vectors": self.vectors is not None,
+        }

@@ -20,7 +20,9 @@ def concept_embeddings(concepts: ConceptSet, ctx: "Context") -> torch.Tensor:
     return F.normalize(ctx.encode_text(concepts.texts), dim=1)
 
 
-def concept_activations(concepts: ConceptSet, ctx: "Context", split: str) -> torch.Tensor:
+def concept_activations(
+    concepts: ConceptSet, ctx: "Context", split: str
+) -> torch.Tensor:
     """(N, K) image-concept similarity: cosine to teacher text, or projection onto concept vectors."""
     if concepts.vectors is not None:
         train = ctx.split("train").features

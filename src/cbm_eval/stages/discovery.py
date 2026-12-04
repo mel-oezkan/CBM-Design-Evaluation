@@ -28,7 +28,9 @@ def _merge(per_class: dict[str, list[str]], source: str) -> ConceptSet:
             if cls not in origin[item]:
                 origin[item].append(cls)
     names = list(origin)
-    return ConceptSet(names=names, meta=[{"source": source, "classes": origin[n]} for n in names])
+    return ConceptSet(
+        names=names, meta=[{"source": source, "classes": origin[n]} for n in names]
+    )
 
 
 @DISCOVERY.register("static")
@@ -50,7 +52,9 @@ class StaticDiscovery(Discovery):
             if isinstance(data, dict):
                 return _merge(data, "static")
             return ConceptSet(names=list(dict.fromkeys(data)))
-        return ConceptSet(names=list(dict.fromkeys(l.strip() for l in text.splitlines() if l.strip())))
+        return ConceptSet(
+            names=list(dict.fromkeys(l.strip() for l in text.splitlines() if l.strip()))
+        )
 
 
 @DISCOVERY.register("dataset")
@@ -65,49 +69,76 @@ class DatasetDiscovery(Discovery):
 
     def __init__(self, extra: list[str] | None = None, text: str = "name"):
         if text not in ("name", "readable"):
-            raise ValueError(f"Unknown dataset concept text '{text}' (use name or readable)")
+            raise ValueError(
+                f"Unknown dataset concept text '{text}' (use name or readable)"
+            )
         self.extra, self.text = extra or [], text
 
     def discover(self, ctx):
         names = ctx.dataset.concept_names
         if not names:
-            raise RuntimeError(f"Dataset '{ctx.dataset.name}' has no annotated concepts")
+            raise RuntimeError(
+                f"Dataset '{ctx.dataset.name}' has no annotated concepts"
+            )
         text_of = {}
         if self.text == "readable":
             texts = ctx.dataset.concept_text()
             if texts is None or len(texts) != len(names):
-                raise ValueError(f"{type(ctx.dataset).__name__}.concept_text() must return one text per concept "
-                                 f"({len(names)}); fix it or set `stages.discovery.text: name`")
+                raise ValueError(
+                    f"{type(ctx.dataset).__name__}.concept_text() must return one text per concept "
+                    f"({len(names)}); fix it or set `stages.discovery.text: name`"
+                )
             text_of = dict(zip(names, texts))
         names = list(dict.fromkeys(names + self.extra))
-        meta = [{"source": "dataset", **({"text": text_of.get(n, n)} if text_of else {})} for n in names]
+        meta = [
+            {"source": "dataset", **({"text": text_of.get(n, n)} if text_of else {})}
+            for n in names
+        ]
         return ConceptSet(names=names, meta=meta)
 
 
 LLM_PROMPTS = {
-    "features": "List the most important visual features for recognizing a \"{cls}\" in a photo.",
-    "around": "List the things most commonly seen around a \"{cls}\" in a photo.",
-    "superclass": "Give superclasses for the word \"{cls}\".",
+    "features": 'List the most important visual features for recognizing a "{cls}" in a photo.',
+    "around": 'List the things most commonly seen around a "{cls}" in a photo.',
+    "superclass": 'Give superclasses for the word "{cls}".',
 }
-_LIST_SUFFIX = ("\nAnswer with a plain list, one short noun phrase (1-4 words) per line, no numbering, "
-                "no explanations, at most {n} items.")
+_LIST_SUFFIX = (
+    "\nAnswer with a plain list, one short noun phrase (1-4 words) per line, no numbering, "
+    "no explanations, at most {n} items."
+)
 
 
 @DISCOVERY.register("llm")
 class LLMDiscovery(Discovery):
     """Per-class prompting in the style of Label-free CBM / LaBo."""
 
-    def __init__(self, prompts: list[str] | None = None, per_class: int = 10, model: str | None = None,
-                 effort: str = "medium", max_tokens: int = 4000, client=None):
+    def __init__(
+        self,
+        prompts: list[str] | None = None,
+        per_class: int = 10,
+        model: str | None = None,
+        effort: str = "medium",
+        max_tokens: int = 4000,
+        client=None,
+    ):
         self.prompts = prompts or ["features", "around", "superclass"]
-        self.per_class, self.model, self.effort, self.client = per_class, model, effort, client
+        self.per_class, self.model, self.effort, self.client = (
+            per_class,
+            model,
+            effort,
+            client,
+        )
         self.max_tokens = max_tokens
 
     def _client(self, ctx):
         if self.client is None:
             kw = {"model": self.model} if self.model else {}
-            self.client = ClaudeClient(effort=self.effort, max_tokens=self.max_tokens,
-                                       cache_dir=ctx.cache_dir / "llm", **kw)
+            self.client = ClaudeClient(
+                effort=self.effort,
+                max_tokens=self.max_tokens,
+                cache_dir=ctx.cache_dir / "llm",
+                **kw,
+            )
         return self.client
 
     def discover(self, ctx):
@@ -116,7 +147,9 @@ class LLMDiscovery(Discovery):
         for cls in ctx.class_names:
             items: list[str] = []
             for p in self.prompts:
-                prompt = LLM_PROMPTS.get(p, p).format(cls=cls) + _LIST_SUFFIX.format(n=self.per_class)
+                prompt = LLM_PROMPTS.get(p, p).format(cls=cls) + _LIST_SUFFIX.format(
+                    n=self.per_class
+                )
                 items += parse_list(client.complete(prompt))[: self.per_class]
             per_class[cls] = items
         return _merge(per_class, "llm")
@@ -126,19 +159,37 @@ class LLMDiscovery(Discovery):
 class VLMDiscovery(Discovery):
     """Show a VLM a few training images per class and ask for the visible attributes."""
 
-    PROMPT = ("These images all show a \"{cls}\". List the visual attributes and parts that are visible and "
-              "would help recognize it." + _LIST_SUFFIX)
+    PROMPT = (
+        'These images all show a "{cls}". List the visual attributes and parts that are visible and '
+        "would help recognize it." + _LIST_SUFFIX
+    )
 
-    def __init__(self, images_per_class: int = 4, per_class: int = 15, model: str | None = None,
-                 effort: str = "medium", max_tokens: int = 4000, client=None):
+    def __init__(
+        self,
+        images_per_class: int = 4,
+        per_class: int = 15,
+        model: str | None = None,
+        effort: str = "medium",
+        max_tokens: int = 4000,
+        client=None,
+    ):
         self.images_per_class, self.per_class = images_per_class, per_class
-        self.model, self.effort, self.max_tokens, self.client = model, effort, max_tokens, client
+        self.model, self.effort, self.max_tokens, self.client = (
+            model,
+            effort,
+            max_tokens,
+            client,
+        )
 
     def discover(self, ctx):
         if self.client is None:
             kw = {"model": self.model} if self.model else {}
-            self.client = ClaudeClient(effort=self.effort, max_tokens=self.max_tokens,
-                                       cache_dir=ctx.cache_dir / "vlm", **kw)
+            self.client = ClaudeClient(
+                effort=self.effort,
+                max_tokens=self.max_tokens,
+                cache_dir=ctx.cache_dir / "vlm",
+                **kw,
+            )
         train = ctx.split("train")
         if not train.paths or train.paths[0] is None:
             raise RuntimeError("VLM discovery needs a dataset with image files")
@@ -146,8 +197,13 @@ class VLMDiscovery(Discovery):
         per_class = {}
         for c, cls in enumerate(ctx.class_names):
             idx = (train.labels == c).nonzero().flatten().tolist()
-            paths = [train.paths[i] for i in rng.sample(idx, min(self.images_per_class, len(idx)))]
-            text = self.client.complete(self.PROMPT.format(cls=cls, n=self.per_class), images=paths)
+            paths = [
+                train.paths[i]
+                for i in rng.sample(idx, min(self.images_per_class, len(idx)))
+            ]
+            text = self.client.complete(
+                self.PROMPT.format(cls=cls, n=self.per_class), images=paths
+            )
             per_class[cls] = parse_list(text)[: self.per_class]
         return _merge(per_class, "vlm")
 
@@ -156,17 +212,39 @@ class VLMDiscovery(Discovery):
 class KnowledgeBaseDiscovery(Discovery):
     """ConceptNet edges (HasA, PartOf, HasProperty, AtLocation, ...) or a local {class: [concepts]} JSON."""
 
-    def __init__(self, path: str | None = None, relations: list[str] | None = None, per_class: int = 20,
-                 min_weight: float = 1.0, api: str = "https://api.conceptnet.io"):
-        self.path, self.per_class, self.min_weight, self.api = path, per_class, min_weight, api
-        self.relations = relations or ["HasA", "PartOf", "HasProperty", "MadeOf", "AtLocation", "IsA"]
+    def __init__(
+        self,
+        path: str | None = None,
+        relations: list[str] | None = None,
+        per_class: int = 20,
+        min_weight: float = 1.0,
+        api: str = "https://api.conceptnet.io",
+    ):
+        self.path, self.per_class, self.min_weight, self.api = (
+            path,
+            per_class,
+            min_weight,
+            api,
+        )
+        self.relations = relations or [
+            "HasA",
+            "PartOf",
+            "HasProperty",
+            "MadeOf",
+            "AtLocation",
+            "IsA",
+        ]
 
     def discover(self, ctx):
         if self.path:
             data = json.loads(Path(self.path).read_text())
-            return _merge({c: data.get(c, [])[: self.per_class] for c in ctx.class_names}, "kb")
+            return _merge(
+                {c: data.get(c, [])[: self.per_class] for c in ctx.class_names}, "kb"
+            )
         cache = JsonCache(ctx.cache_dir / "conceptnet")
-        return _merge({c: self._query(c, cache)[: self.per_class] for c in ctx.class_names}, "kb")
+        return _merge(
+            {c: self._query(c, cache)[: self.per_class] for c in ctx.class_names}, "kb"
+        )
 
     def _query(self, cls: str, cache: JsonCache) -> list[str]:
         term = cls.lower().replace(" ", "_")
@@ -182,7 +260,10 @@ class KnowledgeBaseDiscovery(Discovery):
                 other = "end" if direction == "start" else "start"
                 for e in edges:
                     node = e[other]
-                    if node.get("language") == "en" and e.get("weight", 0) >= self.min_weight:
+                    if (
+                        node.get("language") == "en"
+                        and e.get("weight", 0) >= self.min_weight
+                    ):
                         label = node["label"].lower()
                         scored[label] = max(scored.get(label, 0.0), e["weight"])
         return sorted(scored, key=scored.get, reverse=True)
@@ -196,12 +277,28 @@ class SAEDiscovery(Discovery):
     vector is its decoder direction. TopK fixes sparsity exactly, so there is no L1 to tune.
     """
 
-    def __init__(self, n_latents: int = 256, k: int = 8, epochs: int = 50, lr: float = 1e-3,
-                 batch_size: int = 256, min_frequency: float = 0.005, max_frequency: float = 0.5):
-        self.n_latents, self.k, self.epochs, self.lr, self.batch_size = n_latents, k, epochs, lr, batch_size
+    def __init__(
+        self,
+        n_latents: int = 256,
+        k: int = 8,
+        epochs: int = 50,
+        lr: float = 1e-3,
+        batch_size: int = 256,
+        min_frequency: float = 0.005,
+        max_frequency: float = 0.5,
+    ):
+        self.n_latents, self.k, self.epochs, self.lr, self.batch_size = (
+            n_latents,
+            k,
+            epochs,
+            lr,
+            batch_size,
+        )
         self.min_frequency, self.max_frequency = min_frequency, max_frequency
 
-    def _encode(self, enc: nn.Linear, x: torch.Tensor, b_dec: torch.Tensor) -> torch.Tensor:
+    def _encode(
+        self, enc: nn.Linear, x: torch.Tensor, b_dec: torch.Tensor
+    ) -> torch.Tensor:
         pre = F.relu(enc(x - b_dec))
         top = pre.topk(self.k, dim=1)
         return torch.zeros_like(pre).scatter(1, top.indices, top.values)
@@ -212,7 +309,9 @@ class SAEDiscovery(Discovery):
         d = x.shape[1]
         g = torch.Generator().manual_seed(ctx.seed)
         enc = nn.Linear(d, self.n_latents)
-        dec = nn.Parameter(F.normalize(torch.randn(self.n_latents, d, generator=g), dim=1))
+        dec = nn.Parameter(
+            F.normalize(torch.randn(self.n_latents, d, generator=g), dim=1)
+        )
         with torch.no_grad():
             enc.weight.copy_(dec)
             enc.bias.zero_()
@@ -229,9 +328,19 @@ class SAEDiscovery(Discovery):
                     dec.copy_(F.normalize(dec, dim=1))
         with torch.no_grad():
             freq = (self._encode(enc, x, b_dec) > 0).float().mean(0)
-        live = ((freq >= self.min_frequency) & (freq <= self.max_frequency)).nonzero().flatten().tolist()
+        live = (
+            ((freq >= self.min_frequency) & (freq <= self.max_frequency))
+            .nonzero()
+            .flatten()
+            .tolist()
+        )
         if not live:
-            raise RuntimeError(f"SAE produced no latents with frequency in [{self.min_frequency}, "
-                               f"{self.max_frequency}]; adjust k or n_latents")
-        return ConceptSet(names=[f"sae_{i}" for i in live], vectors=dec.detach()[live].clone(),
-                          meta=[{"source": "sae", "frequency": float(freq[i])} for i in live])
+            raise RuntimeError(
+                f"SAE produced no latents with frequency in [{self.min_frequency}, "
+                f"{self.max_frequency}]; adjust k or n_latents"
+            )
+        return ConceptSet(
+            names=[f"sae_{i}" for i in live],
+            vectors=dec.detach()[live].clone(),
+            meta=[{"source": "sae", "frequency": float(freq[i])} for i in live],
+        )

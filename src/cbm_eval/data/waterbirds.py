@@ -38,6 +38,8 @@ class Waterbirds(ImageDataset):
     def samples(self, split: str) -> list[Sample]:
         rows = self.meta[self.meta["split"] == _SPLIT_IDS[split]]
         return [
-            Sample(image=str(self.root / r.img_filename), label=int(r.y), attr=int(r.place))
+            Sample(
+                image=str(self.root / r.img_filename), label=int(r.y), attr=int(r.place)
+            )
             for r in rows.itertuples()
         ]

@@ -39,24 +39,40 @@ class OracleScorer:
 class GroundingDINOScorer:
     """Max box confidence per concept (``uv sync --extra hf``). Results are cached on disk."""
 
-    def __init__(self, model: str = "IDEA-Research/grounding-dino-tiny", box_threshold: float = 0.25,
-                 concepts_per_prompt: int = 16, batch_size: int = 8):
+    def __init__(
+        self,
+        model: str = "IDEA-Research/grounding-dino-tiny",
+        box_threshold: float = 0.25,
+        concepts_per_prompt: int = 16,
+        batch_size: int = 8,
+    ):
         self.model_id, self.box_threshold = model, box_threshold
         self.concepts_per_prompt, self.batch_size = concepts_per_prompt, batch_size
         # Everything that changes the scores (concepts are prompted together in chunks of
         # concepts_per_prompt). batch_size only groups images, so it stays out of the key.
-        self.kw = {"model": model, "box_threshold": box_threshold, "concepts_per_prompt": concepts_per_prompt}
+        self.kw = {
+            "model": model,
+            "box_threshold": box_threshold,
+            "concepts_per_prompt": concepts_per_prompt,
+        }
         self.detector = None
 
     def cache_key(self) -> dict:
         return {"name": "grounding_dino", **self.kw}
 
     def score(self, concepts: ConceptSet, ctx: "Context", split: str) -> torch.Tensor:
-        key = {"scorer": self.cache_key(), "data": ctx.dataset.cache_key(), "split": split, "concepts": concepts.text_key()}
+        key = {
+            "scorer": self.cache_key(),
+            "data": ctx.dataset.cache_key(),
+            "split": split,
+            "concepts": concepts.text_key(),
+        }
         path = ctx.cache_dir / "scores" / f"gdino-{split}-{stable_hash(key)}.pt"
         if path.exists():
             return torch.load(path)
-        with rng_preserved():  # loading and running the detector must not shift the run's random draws
+        with (
+            rng_preserved()
+        ):  # loading and running the detector must not shift the run's random draws
             out = self._detect(concepts, ctx, split)
         path.parent.mkdir(parents=True, exist_ok=True)
         torch.save(out, path)
@@ -69,18 +85,27 @@ class GroundingDINOScorer:
         from ..grounding import GroundingDINODetector
 
         if self.detector is None:
-            self.detector = GroundingDINODetector(self.model_id, self.box_threshold, device=ctx.device)
+            self.detector = GroundingDINODetector(
+                self.model_id, self.box_threshold, device=ctx.device
+            )
         paths = ctx.split(split).paths
         if not paths or paths[0] is None:
             raise RuntimeError("grounding_dino needs image paths")
         out = torch.zeros(len(paths), len(concepts))
-        chunks = [list(range(i, min(i + self.concepts_per_prompt, len(concepts))))
-                  for i in range(0, len(concepts), self.concepts_per_prompt)]
+        chunks = [
+            list(range(i, min(i + self.concepts_per_prompt, len(concepts))))
+            for i in range(0, len(concepts), self.concepts_per_prompt)
+        ]
         for start in range(0, len(paths), self.batch_size):
-            images = [Image.open(p).convert("RGB") for p in paths[start : start + self.batch_size]]
+            images = [
+                Image.open(p).convert("RGB")
+                for p in paths[start : start + self.batch_size]
+            ]
             for chunk in chunks:
                 names = [concepts.texts[k] for k in chunk]
-                for b, dets in enumerate(self.detector.detect(images, [names] * len(images))):
+                for b, dets in enumerate(
+                    self.detector.detect(images, [names] * len(images))
+                ):
                     for d in dets:
                         if d.label >= 0:
                             k = chunk[d.label]

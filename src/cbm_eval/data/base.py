@@ -38,8 +38,13 @@ class PartSpec:
     source: str = ""  # where the masks come from; part of the cache key
 
     def cache_key(self) -> dict[str, Any]:
-        return {"kp": self.keypoint_groups, "seg": self.seg_groups, "source": self.source,
-                "ck": self.concept_keypoints.int().tolist(), "cs": self.concept_segs.int().tolist()}
+        return {
+            "kp": self.keypoint_groups,
+            "seg": self.seg_groups,
+            "source": self.source,
+            "ck": self.concept_keypoints.int().tolist(),
+            "cs": self.concept_segs.int().tolist(),
+        }
 
 
 @dataclass
@@ -47,9 +52,15 @@ class Sample:
     image: Any  # path (str) for real datasets, tensor for synthetic ones
     label: int
     attr: int = 0
-    concepts: list[int] | None = None  # human concept annotations, aligned with concept_names
-    keypoints: dict[int, tuple[float, float, float, float]] | None = None  # concept idx -> (x, y, w, h) of image
-    parts: PartAnnotation | None = None  # keypoints and segmentation masks per body part
+    concepts: list[int] | None = (
+        None  # human concept annotations, aligned with concept_names
+    )
+    keypoints: dict[int, tuple[float, float, float, float]] | None = (
+        None  # concept idx -> (x, y, w, h) of image
+    )
+    parts: PartAnnotation | None = (
+        None  # keypoints and segmentation masks per body part
+    )
 
 
 class ImageDataset(ABC):
@@ -95,11 +106,17 @@ class ImageDataset(ABC):
         """Part groups and the concept -> part mapping, or None if the dataset has no part annotations."""
         return None
 
-    def torch_split(self, split: str, transform: Callable | None, grid: int | None = None) -> TorchDataset:
-        return _SampleDataset(self.samples(split), transform, len(self.concept_names or []), grid)
+    def torch_split(
+        self, split: str, transform: Callable | None, grid: int | None = None
+    ) -> TorchDataset:
+        return _SampleDataset(
+            self.samples(split), transform, len(self.concept_names or []), grid
+        )
 
 
-def keypoint_mask(keypoints, n_concepts: int, grid: int, radius: int = 1) -> torch.Tensor:
+def keypoint_mask(
+    keypoints, n_concepts: int, grid: int, radius: int = 1
+) -> torch.Tensor:
     """(K, grid*grid) bool mask marking patches within ``radius`` cells of each concept keypoint.
 
     Assumes images are resized (not cropped) to a square, so normalized coordinates map
@@ -109,20 +126,33 @@ def keypoint_mask(keypoints, n_concepts: int, grid: int, radius: int = 1) -> tor
     for k, (x, y, w, h) in (keypoints or {}).items():
         cx = min(int(x / w * grid), grid - 1)
         cy = min(int(y / h * grid), grid - 1)
-        mask[k, max(cy - radius, 0) : cy + radius + 1, max(cx - radius, 0) : cx + radius + 1] = True
+        mask[
+            k,
+            max(cy - radius, 0) : cy + radius + 1,
+            max(cx - radius, 0) : cx + radius + 1,
+        ] = True
     return mask.flatten(1)
 
 
 class _SampleDataset(TorchDataset):
-    def __init__(self, samples: list[Sample], transform, n_concepts: int, grid: int | None):
-        self.samples, self.transform, self.n_concepts, self.grid = samples, transform, n_concepts, grid
+    def __init__(
+        self, samples: list[Sample], transform, n_concepts: int, grid: int | None
+    ):
+        self.samples, self.transform, self.n_concepts, self.grid = (
+            samples,
+            transform,
+            n_concepts,
+            grid,
+        )
 
     def __len__(self) -> int:
         return len(self.samples)
 
     def __getitem__(self, i: int) -> dict[str, Any]:
         s = self.samples[i]
-        image = Image.open(s.image).convert("RGB") if isinstance(s.image, str) else s.image
+        image = (
+            Image.open(s.image).convert("RGB") if isinstance(s.image, str) else s.image
+        )
         if self.transform is not None:
             image = self.transform(image)
         item = {"image": image, "label": s.label, "attr": s.attr, "index": i}
