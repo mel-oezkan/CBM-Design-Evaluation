@@ -433,6 +433,10 @@ class _ImageFeed:
             self.labels[fit_split] = torch.cat([self.labels["train"], self.labels["val"]])
             t = self.targets["train"]
             self.targets[fit_split] = None if t is None else torch.cat([t, self.targets["val"]])
+        if len(fit) < spec.batch_size:  # drop_last would leave no batch: the encoder would never take a step
+            raise ValueError(f"`stages.training.finetune.batch_size` ({spec.batch_size}) is larger than the "
+                             f"fine-tuning split '{fit_split}' ({len(fit)} images), so an epoch has no full batch; "
+                             f"set `stages.training.finetune.batch_size` to at most {len(fit)}")
         g = torch.Generator().manual_seed(seed)
         pin = device.type == "cuda"
         ordered = lambda split: DataLoader(ctx.image_split(split), batch_size=2 * spec.batch_size, shuffle=False,
