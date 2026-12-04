@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import argparse
 
-from cbm_eval.data.prepare import RECIPES, SCRIPT, check, prepare
+from cbm_eval.data.prepare import RECIPES, check, next_step, prepare
 
 
 def main() -> int:
@@ -50,8 +50,7 @@ def main() -> int:
         for msg in problems:
             print(f"  FAIL {msg}")
         if problems:
-            hint = RECIPES[name].manual or f"{SCRIPT} {name} --root {args.root}"
-            print(f"  to fix: {hint.format(root=args.root).splitlines()[0]}")
+            print("  to fix: " + next_step(name, args.root).replace("\n", "\n  "))
         else:
             print("  ok: the loader accepts this folder")
         failed += bool(problems)

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import pickle
+import shutil
 import sys
 import tarfile
 import urllib.request
@@ -28,6 +29,9 @@ SCRIPT = "uv run python scripts/prepare_data.py"
 _UA = {
     "User-Agent": "Mozilla/5.0"
 }  # data.caltech.edu answers urllib's default agent with 403
+_TIMEOUT = (
+    60  # seconds without data before a download fails (a stalled server must not hang)
+)
 
 
 @dataclass(frozen=True)
@@ -48,7 +52,8 @@ class Recipe:
 
     ``check(folder, expect)`` returns problems (empty = the loader accepts the folder). A target
     without ``archives`` is prepared by hand from ``manual``; ``convert`` then turns that result
-    into the loader's layout. ``needs`` are targets that must be prepared first.
+    into the loader's layout by writing ``folder/converted``. ``needs`` are targets that must be
+    prepared first.
     """
 
     name: str
@@ -59,7 +64,14 @@ class Recipe:
     archives: tuple[Archive, ...] = ()
     manual: str = ""
     convert: Callable[[Path], list[str]] | None = None
+    converted: str = ""
     needs: tuple[str, ...] = ()
+
+    def writes(self, folder: Path) -> Path | None:
+        """What :func:`prepare` creates: the folder (archives), the converted file, or nothing."""
+        if self.archives:
+            return folder
+        return folder / self.converted if self.convert is not None else None
 
 
 # ---------------------------------------------------------------------------------------- helpers
@@ -69,16 +81,14 @@ def _read(path: Path) -> list[list[str]]:
     return [line.split() for line in path.read_text().splitlines() if line.strip()]
 
 
-def _count_lines(path: Path) -> int:
-    n, last = 0, b"\n"
+def _count_rows(path: Path) -> int:
+    """Non-blank lines, as :func:`_read` and the loaders see them."""
     with open(path, "rb") as f:
-        while chunk := f.read(1 << 22):
-            n, last = n + chunk.count(b"\n"), chunk[-1:]
-    return n + (last != b"\n")
+        return sum(1 for line in f if line.strip())
 
 
 def _rows(path: Path, want: int) -> list[str]:
-    n = _count_lines(path)
+    n = _count_rows(path)
     return (
         []
         if n == want
@@ -216,9 +226,20 @@ def check_cub_parts(folder: Path, expect: dict[str, Any]) -> list[str]:
     """CUB70 masks in ``<cub>/part_segmentations/AnnotationMasksPerclass/<class id>/<image>_<part>.png``."""
     from .cub import _SEG_FILES
 
-    if problems := _absent(folder, "", ("AnnotationMasksPerclass",)):
-        return problems
     cub = folder.parent.parent
+    if not folder.is_dir():
+        # where the archive lands when extracted next to or inside CUB_200_2011, or one level too deep
+        found = [
+            p
+            for p in (
+                cub / folder.name,
+                cub.parent / folder.name,
+                *sorted(folder.parent.glob(f"*/{folder.name}")),
+            )
+            if p.is_dir()
+        ]
+        hint = f"; found {found[0]}: move it to {folder}" if found else ""
+        return [f"{folder} not found{hint}"]
     if not (cub / "images.txt").is_file():
         return [
             f"{cub} is not a CUB folder: the masks must sit under <CUB_200_2011>/part_segmentations/"
@@ -391,7 +412,7 @@ def convert_metashift(folder: Path) -> list[str]:
     """
     src = folder / "metadata_metashift.csv"
     if not src.is_file():
-        return [f"{src} not found: run the SubpopBench steps above first"]
+        return [f"{src} not found: run the SubpopBench steps first"]
     meta = pd.read_csv(src)
     marker = "MetaShift-Cat-Dog-indoor-outdoor"
     rel = [
@@ -493,12 +514,14 @@ RECIPES: dict[str, Recipe] = {
             "metashift",
             check=check_metashift,
             convert=convert_metashift,
+            converted="metadata.csv",
             expect={"images": 3499, "train": 2276, "val": 349, "test": 874},
-            manual="Generate the cat/dog subset with SubpopBench (https://github.com/YyzHarry/SubpopBench):\n"
+            manual="Generate the cat/dog subset with SubpopBench (https://github.com/YyzHarry/SubpopBench). "
+            "It writes {root}/metashift/metadata_metashift.csv; skip to the last step if that file exists.\n"
             "  git clone https://github.com/YyzHarry/SubpopBench\n"
             "  pip install gdown numpy pandas scikit-learn\n"
             "  python SubpopBench/subpopbench/scripts/download.py metashift --data_path {root} --download\n"
-            "This writes {root}/metashift/metadata_metashift.csv; then run this command again to convert it.",
+            "Then convert it to metadata.csv: {script} metashift --root {root}",
             terms="MetaShift (Liang & Zou, 2022; https://github.com/Weixin-Liang/MetaShift, MIT). The images come "
             "from Visual Genome (CC BY 4.0); the cat/dog subset and its split come from SubpopBench (MIT).",
         ),
@@ -512,9 +535,39 @@ RECIPES: dict[str, Recipe] = {
 def check(
     name: str, root: str | Path, expect: dict[str, Any] | None = None
 ) -> list[str]:
-    """Problems with ``<root>/<recipe.folder>`` for target ``name``; [] when the loader accepts it."""
+    """Problems with ``<root>/<recipe.folder>`` for target ``name``; [] when the loader accepts it.
+
+    Never raises on a bad folder: a file that is missing, cut off or malformed is a problem line,
+    so ``--check all`` still checks the targets after it.
+    """
     r = RECIPES[name]
-    return r.check(Path(root) / r.folder, {**r.expect, **(expect or {})})
+    folder = Path(root) / r.folder
+    try:
+        return r.check(folder, {**r.expect, **(expect or {})})
+    except Exception as e:  # noqa: BLE001 - a malformed file is a finding, reported verbatim
+        return [
+            (
+                f"the '{name}' check fails on {folder}: {type(e).__name__}: {e} "
+                "(a file is missing, cut off or malformed)"
+            )
+        ]
+
+
+def next_step(name: str, root: str | Path) -> str:
+    """What to do when target ``name`` has problems (can span several lines)."""
+    r, root = RECIPES[name], Path(root)
+    for need in r.needs:
+        if check(need, root):
+            return f"fix '{need}' first: {SCRIPT} --check {need} --root {root}"
+    written = r.writes(root / r.folder)
+    if written is not None and written.exists():
+        return (
+            f"fix the problems above by hand, or move {written} away and run "
+            f"{SCRIPT} {name} --root {root}"
+        )
+    if r.archives:
+        return f"{SCRIPT} {name} --root {root}"
+    return r.manual.format(root=root, script=SCRIPT)
 
 
 def _sha256(path: Path) -> str:
@@ -537,7 +590,9 @@ def fetch(archive: Archive, root: Path) -> Path:
     tmp, h, done = path.with_name(path.name + ".part"), hashlib.sha256(), 0
     print(f"  downloading {archive.url}")
     with (
-        urllib.request.urlopen(urllib.request.Request(archive.url, headers=_UA)) as r,
+        urllib.request.urlopen(
+            urllib.request.Request(archive.url, headers=_UA), timeout=_TIMEOUT
+        ) as r,
         open(tmp, "wb") as f,
     ):
         total = int(r.headers.get("Content-Length") or 0)
@@ -564,18 +619,33 @@ def fetch(archive: Archive, root: Path) -> Path:
 
 
 def extract(archive: Archive, path: Path, root: Path) -> None:
+    """Extract into a hidden ``.partial`` folder in ``<root>/<extract_to>``, then move its top
+    entries into place (applying ``rename``), so a cut-off extraction leaves no half folder that
+    the check would refuse forever. A ``.partial`` folder left by an earlier run is deleted first."""
     dest = root / archive.extract_to
     dest.mkdir(parents=True, exist_ok=True)
+    tmp = dest / f".{archive.filename}.partial"
+    if tmp.exists():
+        shutil.rmtree(tmp)
     print(f"  extracting {path.name} into {dest}")
     with tarfile.open(path) as t:
         if hasattr(
             tarfile, "data_filter"
         ):  # refuses absolute paths and links out of dest
-            t.extractall(dest, filter="data")
+            t.extractall(tmp, filter="data")
         else:
-            t.extractall(dest)
-    if archive.rename:
-        (dest / archive.rename[0]).rename(dest / archive.rename[1])
+            t.extractall(tmp)
+    src, new = archive.rename or (None, None)
+    if src is not None and not (tmp / src).exists():
+        raise RuntimeError(f"{path.name} has no top folder {src}; the archive changed")
+    for p in sorted(tmp.iterdir()):
+        target = dest / (new if p.name == src else p.name)
+        if target.is_dir():
+            raise FileExistsError(
+                f"{target} exists; move it away and run prepare again"
+            )
+        p.replace(target)
+    tmp.rmdir()
 
 
 def prepare(
@@ -583,7 +653,10 @@ def prepare(
 ) -> list[str]:
     """Bring ``<root>/<recipe.folder>`` into the loader's layout; return the problems that remain.
 
-    Skips a folder that already passes the check and refuses to touch one that exists but fails it.
+    Skips a folder that already passes the check and never overwrites what it would create (the
+    folder, or the converted file) when that exists but fails the check. A failed download or
+    extraction is a problem, not an exception, so the other targets of a run still go ahead.
+    Targets prepared by hand only get checked; :func:`next_step` gives their manual steps.
     """
     r, root = RECIPES[name], Path(root)
     folder = root / r.folder
@@ -594,21 +667,31 @@ def prepare(
     if not (problems := check(name, root, expect)):
         print("  already prepared")
         return []
-    if not r.archives:
-        if r.convert is not None and (problems := r.convert(folder)):
-            print("  " + r.manual.format(root=root).replace("\n", "\n  "))
-            return problems
-        if r.convert is None and r.manual:
-            print("  " + r.manual.format(root=root).replace("\n", "\n  "))
-        return check(name, root, expect)
-    if folder.exists():
+    written = r.writes(folder)
+    if written is None:
+        return problems
+    if written.exists():
         return [
             (
-                f"{folder} exists but fails the check; prepare never overwrites it. Fix it with the "
-                "messages below, or move it away and run prepare again."
+                f"{written} exists but fails the check; prepare never overwrites it. Fix it with "
+                "the messages below, or move it away and run prepare again."
             ),
             *problems,
         ]
-    for a in r.archives:
-        extract(a, fetch(a, root), root)
+    if r.convert is not None:
+        return r.convert(folder) or check(name, root, expect)
+    for a in (
+        r.archives
+    ):  # extracted by hand under the archive's name: rename, don't download again
+        if a.rename and (old := root / a.extract_to / a.rename[0]).is_dir():
+            if root / a.extract_to / a.rename[1] == folder:
+                print(f"  renaming {old} to {folder.name} (already extracted)")
+                old.rename(folder)
+                return check(name, root, expect)
+    try:
+        for a in r.archives:
+            extract(a, fetch(a, root), root)
+    except (OSError, RuntimeError, tarfile.TarError) as e:
+        left = f"; remove {folder} before you retry" if folder.exists() else ""
+        return [f"download or extraction failed: {type(e).__name__}: {e}{left}"]
     return check(name, root, expect)

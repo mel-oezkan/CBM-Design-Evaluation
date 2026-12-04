@@ -1,16 +1,20 @@
 """The dataset folder checks of ``cbm_eval.data.prepare`` on small fake folders (offline: no downloads)."""
 
+import hashlib
 import pickle
 import re
 import shutil
+import tarfile
+import urllib.error
 import urllib.request
+from dataclasses import replace
 
 import numpy as np
 import pandas as pd
 import pytest
 from PIL import Image
 
-from cbm_eval.data.prepare import RECIPES, check, prepare
+from cbm_eval.data.prepare import RECIPES, Archive, check, next_step, prepare
 
 # The `cub_root` fixture (conftest.py): 24 images, 2 classes, 4 attributes, 15 parts, 72 CUB70 masks.
 CUB = {"images": 24, "classes": 2, "attributes": 4, "parts": 15, "train": 16, "test": 8}
@@ -228,13 +232,15 @@ def test_metashift_converts_subpopbench_metadata(subpopbench_metashift):
     )
 
 
-def test_metashift_string_splits_and_manual_steps(subpopbench_metashift, capsys):
+def test_metashift_string_splits_and_manual_steps(subpopbench_metashift):
     root, expect = subpopbench_metashift
     (root / "metashift" / "metadata_metashift.csv").unlink()
     assert prepare("metashift", root, expect)[0].endswith(
-        "run the SubpopBench steps above first"
+        "run the SubpopBench steps first"
     )
-    assert "subpopbench/scripts/download.py metashift" in capsys.readouterr().out
+    steps = next_step("metashift", root)
+    assert "subpopbench/scripts/download.py metashift" in steps
+    assert steps.splitlines()[-1].endswith(f"metashift --root {root}")
     rows = [
         {
             "filename": f"MetaShift-Cat-Dog-indoor-outdoor/train/cat/cat(indoor)/{i}.jpg",
@@ -246,3 +252,85 @@ def test_metashift_string_splits_and_manual_steps(subpopbench_metashift, capsys)
     ]
     pd.DataFrame(rows).to_csv(root / "metashift" / "metadata.csv", index=False)
     assert check("metashift", root, expect) == []
+
+
+def test_prepare_never_overwrites_an_existing_metadata_csv(subpopbench_metashift):
+    root, expect = subpopbench_metashift
+    mine = root / "metashift" / "metadata.csv"
+    mine.write_text("filename,y,a,split\n")  # hand-made, fails the row count
+    problems = prepare("metashift", root, expect)
+    assert "prepare never overwrites it" in problems[0]
+    assert any("has 0 rows, expected 8" in p for p in problems[1:])
+    assert mine.read_text() == "filename,y,a,split\n"
+    assert f"move {mine} away" in next_step("metashift", root)
+
+
+def test_check_reports_malformed_files_instead_of_raising(cub_root):
+    split = cub_root / "train_test_split.txt"
+    split.write_text(split.read_text().rstrip().rsplit(" ", 1)[0] + "\n")  # cut mid-row
+    [msg] = check("cub", cub_root.parent, CUB)
+    assert "'cub' check fails" in msg and "ValueError" in msg
+    (cub_root / "image_class_labels.txt").unlink()
+    [msg] = check("cub-parts", cub_root.parent, PARTS)
+    assert "'cub-parts' check fails" in msg and "FileNotFoundError" in msg
+
+
+def test_prepare_reports_a_failed_download(tmp_path, monkeypatch):
+    def offline(*a, **k):
+        raise urllib.error.URLError("no route to host")
+
+    monkeypatch.setattr(urllib.request, "urlopen", offline)
+    [msg] = prepare("waterbirds", tmp_path)
+    assert msg.startswith("download or extraction failed: URLError")
+
+
+def test_next_step_depends_on_the_state(cub_root, tmp_path, monkeypatch):
+    empty = tmp_path / "empty"
+    assert next_step("waterbirds", empty).endswith(f"waterbirds --root {empty}")
+    assert next_step("cub-parts", empty).startswith("fix 'cub' first")
+    assert "move" in next_step(
+        "cub", cub_root.parent
+    )  # exists: never "run prepare" again
+    # with 'cub' in place (the fixture's counts), a manual target gets its full steps
+    monkeypatch.setitem(RECIPES, "cub", replace(RECIPES["cub"], expect=CUB))
+    assert "cl download" in next_step("cub-koh-split", cub_root.parent)
+
+
+def test_blank_lines_do_not_count_as_rows(cub_root):
+    classes = cub_root / "classes.txt"
+    classes.write_text(classes.read_text() + "\n\n")
+    assert check("cub", cub_root.parent, CUB) == []
+
+
+def test_cub_parts_extracted_next_to_cub_gets_a_hint(cub_root):
+    masks = cub_root / "part_segmentations" / "AnnotationMasksPerclass"
+    shutil.move(masks, cub_root / "AnnotationMasksPerclass")
+    [msg] = check("cub-parts", cub_root.parent, PARTS)
+    assert f"found {cub_root / 'AnnotationMasksPerclass'}: move it to {masks}" in msg
+
+
+def test_prepare_renames_waterbirds_extracted_under_its_archive_name(waterbirds):
+    root, expect = waterbirds
+    (root / "waterbirds").rename(root / "waterbird_complete95_forest2water2")
+    assert prepare("waterbirds", root, expect) == []  # urlopen refuses: no download
+    assert not (root / "waterbird_complete95_forest2water2").exists()
+
+
+def test_prepare_extracts_a_verified_archive_atomically(waterbirds, monkeypatch):
+    root, expect = waterbirds
+    name = "waterbird_complete95_forest2water2"
+    archive = root / f"{name}.tar.gz"
+    with tarfile.open(archive, "w:gz") as t:
+        t.add(root / "waterbirds", arcname=name)
+    shutil.rmtree(root / "waterbirds")
+    stale = root / f".{archive.name}.partial" / name
+    stale.mkdir(parents=True)  # left by a cut-off extraction
+    sha = hashlib.sha256(archive.read_bytes()).hexdigest()
+    a = Archive(
+        "https://example.invalid/x", sha, archive.name, rename=(name, "waterbirds")
+    )
+    monkeypatch.setitem(
+        RECIPES, "waterbirds", replace(RECIPES["waterbirds"], archives=(a,))
+    )
+    assert prepare("waterbirds", root, expect) == []  # reuses the archive: no download
+    assert not stale.parent.exists() and not (root / name).exists()

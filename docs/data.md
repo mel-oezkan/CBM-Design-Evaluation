@@ -19,6 +19,9 @@ uv run python scripts/prepare_data.py --check all --root data     # validate onl
 The script prints each dataset's terms of use before it starts. Archives stay in `--root`, and a
 later run reuses an archive while its SHA-256 matches. The script skips a folder that passes the
 check. It never overwrites a folder that exists but fails the check; it prints the problems instead.
+It extracts into a hidden `.partial` folder and moves the result into place at the end, so a cut-off
+extraction leaves nothing that a later run refuses. A Waterbirds folder that is already extracted
+under the archive's name is renamed, not downloaded again.
 
 `--check` compares each folder with the published dataset: expected files, row counts (images,
 attributes, part locations) and split sizes. Then it builds the registered loader on the folder.
@@ -27,8 +30,13 @@ Each problem comes as one line that says what is wrong, for example:
 ```text
 cub: data/CUB_200_2011
   FAIL data/CUB_200_2011/images.txt not found; found data/CUB_200_2011/CUB_200_2011/images.txt: the folder is nested one level too deep, move its content up
-  to fix: uv run python scripts/prepare_data.py cub --root data
+  to fix: fix the problems above by hand, or move data/CUB_200_2011 away and run uv run python scripts/prepare_data.py cub --root data
 ```
+
+The `to fix` line depends on the state: it names a missing dependency first (`cub` for
+`cub-parts`), offers a move for a folder that exists, and gives the download command or the full
+manual steps for a folder that does not. A failed download or a malformed file is reported as a
+`FAIL` line, and the script goes on with the next dataset.
 
 ## Folder layouts
 
@@ -58,7 +66,7 @@ Point `dataset.root` at:
 - **MetaShift**: a folder with `metadata.csv` (`filename, y, a, split`; `filename` relative to the
   folder). SubpopBench's preprocessing writes `metashift/metadata_metashift.csv` instead, with paths
   that start at its `--data_path`. `prepare_data.py metashift` prints the SubpopBench steps and
-  converts that file to `metadata.csv`.
+  converts that file to `metadata.csv`. It never overwrites a `metadata.csv` that exists.
 - **Synthetic**: generated in memory; no `root` needed. Pair it with the `toy` backbone for fully
   offline runs.
 
