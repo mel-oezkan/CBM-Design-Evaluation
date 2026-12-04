@@ -24,6 +24,7 @@ way: inject stub clients and models through constructor arguments instead (examp
 from cbm_eval.registry import FILTERING
 from cbm_eval.stages.base import Filter
 
+
 @FILTERING.register("my_filter")
 class MyFilter(Filter):
     def __init__(self, threshold: float = 0.5):
@@ -44,6 +45,7 @@ import torch.nn.functional as F
 
 from cbm_eval.registry import TRAINING
 from cbm_eval.stages.training import Joint
+
 
 @TRAINING.register("joint_smooth")
 class JointSmooth(Joint):

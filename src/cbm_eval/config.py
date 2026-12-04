@@ -46,7 +46,14 @@ from typing import Any
 
 import yaml
 
-STAGE_ORDER = ("discovery", "filtering", "generation", "alignment", "predictor", "training")
+STAGE_ORDER = (
+    "discovery",
+    "filtering",
+    "generation",
+    "alignment",
+    "predictor",
+    "training",
+)
 
 # Keys that do not change *what* is being measured, so they are excluded from the run id.
 _NON_IDENTITY_KEYS = ("name", "seed", "paths", "device", "tags")
@@ -59,7 +66,9 @@ class ExperimentConfig:
     dataset: dict[str, Any]
     backbone: dict[str, Any]
     stages: dict[str, Any]
-    evaluation: list[dict[str, Any]] = field(default_factory=lambda: [{"name": "shift"}])
+    evaluation: list[dict[str, Any]] = field(
+        default_factory=lambda: [{"name": "shift"}]
+    )
     teacher: dict[str, Any] | None = None
     instances: dict[str, Any] | None = None
     eval_datasets: dict[str, dict[str, Any]] | None = None
@@ -75,7 +84,9 @@ class ExperimentConfig:
             raise ValueError(f"Config '{self.name}' is missing stages: {missing}")
         unknown = set(self.stages) - set(STAGE_ORDER)
         if unknown:
-            raise ValueError(f"Config '{self.name}' has unknown stages: {sorted(unknown)}")
+            raise ValueError(
+                f"Config '{self.name}' has unknown stages: {sorted(unknown)}"
+            )
         if isinstance(self.stages["filtering"], dict):
             self.stages["filtering"] = [self.stages["filtering"]]
         self.paths = {**DEFAULT_PATHS, **self.paths}
@@ -162,7 +173,9 @@ def load_yaml(path: str | Path) -> dict[str, Any]:
         return yaml.safe_load(f) or {}
 
 
-def load_config(path: str | Path, overrides: dict[str, Any] | None = None) -> ExperimentConfig:
+def load_config(
+    path: str | Path, overrides: dict[str, Any] | None = None
+) -> ExperimentConfig:
     cfg = ExperimentConfig.from_dict(load_yaml(path))
     return cfg.with_overrides(overrides) if overrides else cfg
 
@@ -179,13 +192,18 @@ class Ablation:
         """All runs of the sweep, one per (variant, seed); the anchor itself is always included."""
         if self.mode == "grid":
             keys = list(self.factors)
-            variants = [dict(zip(keys, combo)) for combo in itertools.product(*self.factors.values())]
+            variants = [
+                dict(zip(keys, combo))
+                for combo in itertools.product(*self.factors.values())
+            ]
         elif self.mode == "ofat":
             variants = [{}]
             for key, values in self.factors.items():
                 variants += [{key: v} for v in values]
         else:
-            raise ValueError(f"Unknown ablation mode '{self.mode}' (use 'ofat' or 'grid')")
+            raise ValueError(
+                f"Unknown ablation mode '{self.mode}' (use 'ofat' or 'grid')"
+            )
 
         runs: list[ExperimentConfig] = []
         seen: set[tuple[str, int]] = set()

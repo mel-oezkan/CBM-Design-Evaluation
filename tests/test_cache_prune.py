@@ -27,7 +27,9 @@ def _file(root, name, used_days_ago=None, now=NOW):
 def test_prune_deletes_only_marked_files_unused_for_longer_than_the_limit(tmp_path):
     stale = _file(tmp_path, "train-views-a.pt", used_days_ago=6)
     fresh = _file(tmp_path, "train-views-b.pt", used_days_ago=4)
-    patches = _file(tmp_path, "train-c.pt", used_days_ago=10)  # patch features carry a marker too
+    patches = _file(
+        tmp_path, "train-c.pt", used_days_ago=10
+    )  # patch features carry a marker too
     clean = _file(tmp_path, "train-d.pt")  # clean features: no marker, never deleted
     llm = tmp_path / "llm" / "answers.json"
     llm.parent.mkdir()
@@ -58,7 +60,9 @@ def test_loaders_mark_views_and_patches_but_not_clean_features(tmp_path):
     load_features(ds, bb, "train", tmp_path)
     load_features(ds, bb, "train", tmp_path, patches=True)
     load_augmented_features(ds, bb, "train", tmp_path, views=2)
-    marked = {p.name.removesuffix(MARKER) for p in (tmp_path / "features").rglob(f"*{MARKER}")}
+    marked = {
+        p.name.removesuffix(MARKER) for p in (tmp_path / "features").rglob(f"*{MARKER}")
+    }
     data = {p.name for p in (tmp_path / "features").rglob("*.pt")}
     assert len(data) == 3 and len(marked) == 2 and any("-views-" in n for n in marked)
 
@@ -68,11 +72,15 @@ def test_loaders_mark_views_and_patches_but_not_clean_features(tmp_path):
     before = load_augmented_features(ds, bb, "train", tmp_path, views=2)
     load_features(ds, bb, "train", tmp_path, patches=True)
     assert prune(tmp_path, 5) == []
-    assert torch.equal(load_augmented_features(ds, bb, "train", tmp_path, views=2), before)
+    assert torch.equal(
+        load_augmented_features(ds, bb, "train", tmp_path, views=2), before
+    )
 
 
 def test_cli_cache_prune(tmp_path, capsys):
-    stale = _file(tmp_path, "train-views-a.pt", used_days_ago=6, now=datetime.now(timezone.utc))  # CLI: real clock
+    stale = _file(
+        tmp_path, "train-views-a.pt", used_days_ago=6, now=datetime.now(timezone.utc)
+    )  # CLI: real clock
     main(["cache", "prune", "--cache", str(tmp_path), "--dry-run"])
     assert "would delete 1" in capsys.readouterr().out and stale.exists()
     main(["cache", "prune", "--cache", str(tmp_path), "--unused-days", "10"])
@@ -84,7 +92,10 @@ def test_cli_cache_prune(tmp_path, capsys):
 def test_prune_deletes_stale_partial_writes_anywhere_and_keeps_fresh_ones(tmp_path):
     import os
 
-    old, new = tmp_path / "instances" / "ds" / "train-a.pt.11.partial", tmp_path / "features" / "x.pt.12.partial"
+    old, new = (
+        tmp_path / "instances" / "ds" / "train-a.pt.11.partial",
+        tmp_path / "features" / "x.pt.12.partial",
+    )
     for p, days in ((old, 6), (new, 1)):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(b"x")

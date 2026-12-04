@@ -22,7 +22,9 @@ from pathlib import Path
 log = logging.getLogger(__name__)
 
 MARKER = ".last_used"
-PARTIAL = ".partial"  # suffix of a cache file still being written (``utils.atomic_path``)
+PARTIAL = (
+    ".partial"  # suffix of a cache file still being written (``utils.atomic_path``)
+)
 DEFAULT_UNUSED_DAYS = 5.0
 
 
@@ -50,8 +52,12 @@ def _last_used(marker: Path) -> datetime | None:
         return None
 
 
-def prune(cache_dir: str | Path, unused_days: float = DEFAULT_UNUSED_DAYS, now: datetime | None = None,
-          dry_run: bool = False) -> list[Path]:
+def prune(
+    cache_dir: str | Path,
+    unused_days: float = DEFAULT_UNUSED_DAYS,
+    now: datetime | None = None,
+    dry_run: bool = False,
+) -> list[Path]:
     """Delete the marked cache files under ``cache_dir/features`` not used for ``unused_days``, and the
     ``.partial`` files of cut-off writes anywhere under ``cache_dir`` older than that; return them.
 
@@ -61,9 +67,13 @@ def prune(cache_dir: str | Path, unused_days: float = DEFAULT_UNUSED_DAYS, now: 
     root, now = Path(cache_dir) / "features", _now(now)
     cutoff = now - timedelta(days=unused_days)
     removed: list[Path] = []
-    for partial in sorted(Path(cache_dir).rglob(f"*{PARTIAL}")):  # a fresh one may be a running job's: keep it
+    for partial in sorted(
+        Path(cache_dir).rglob(f"*{PARTIAL}")
+    ):  # a fresh one may be a running job's: keep it
         try:
-            stale = datetime.fromtimestamp(partial.stat().st_mtime, timezone.utc) < cutoff
+            stale = (
+                datetime.fromtimestamp(partial.stat().st_mtime, timezone.utc) < cutoff
+            )
         except OSError:
             continue
         if stale:
@@ -77,7 +87,9 @@ def prune(cache_dir: str | Path, unused_days: float = DEFAULT_UNUSED_DAYS, now: 
                 marker.unlink(missing_ok=True)
             continue
         last = _last_used(marker)
-        if last is None:  # unreadable: start counting now rather than delete what may be in use
+        if (
+            last is None
+        ):  # unreadable: start counting now rather than delete what may be in use
             if not dry_run:
                 mark_used(data, now)
             continue
@@ -91,5 +103,10 @@ def prune(cache_dir: str | Path, unused_days: float = DEFAULT_UNUSED_DAYS, now: 
             if not _marker(data).exists():
                 mark_used(data, now)
     for data in removed:
-        log.info("%s %s (unused for %g days)", "would delete" if dry_run else "deleted", data, unused_days)
+        log.info(
+            "%s %s (unused for %g days)",
+            "would delete" if dry_run else "deleted",
+            data,
+            unused_days,
+        )
     return removed
