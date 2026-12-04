@@ -196,7 +196,8 @@ attach it as a sub-issue (see [Commands](#commands)).
 
 Use only labels that already exist (`gh label list`); never create new ones.
 
-- **Exactly one type label:** `bug` (behaviour is wrong, or code and docs disagree),
+- **Exactly one type label:** `bug` (behaviour is wrong, or code and docs disagree; not correct
+  output that only costs extra work),
   `enhancement` (new capability), `documentation` (docs only, code is right), or `question`.
 - **`needs-decision`** when the fix requires a choice only the owner can make (a default, a
   dependency, a licence, an API). Say in the body exactly what needs deciding and list the options.
@@ -211,6 +212,8 @@ Use only labels that already exist (`gh label list`); never create new ones.
 - Close, reopen, retitle or edit the body of an issue it did not open in this session. Comment
   instead. Closing happens through `Closes #N` in a merged PR.
 - File speculative wish lists, style nits, or "consider refactoring X" with no concrete problem.
+- File a cache key that is stricter than needed. It only costs a recompute, and results stay
+  correct. A key that is too loose is the problem: it serves stale results.
 - Propose changing a default or a variant's behaviour in place without spelling out the
   results impact. That is what silently invalidates `run_id`s.
 - Open more than one issue for the same root cause because it shows up in several places; list
