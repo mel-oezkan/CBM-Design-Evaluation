@@ -146,3 +146,20 @@ def test_patch_feature_cache_keys_on_keypoints(tmp_path):
     assert cache() == before
     load_features(ds, bb, "test", tmp_path, patches=True)
     assert len(cache()) == len(before) + 1
+
+
+def test_grounded_segment_key_includes_the_teachers_text_template():
+    """``top_k`` ranks concepts with the teacher's text embeddings, so CLIP's ``template`` keys the
+    segments (#94); the default ``"{}"`` keeps the older keys."""
+    from cbm_eval.backbones.clip import CLIPBackbone
+
+    def clip(template):  # skip __init__: it loads OpenCLIP weights
+        bb = CLIPBackbone.__new__(CLIPBackbone)
+        bb.model_name, bb.pretrained, bb.template = "ViT-B-16", "openai", template
+        return bb
+
+    key = lambda teacher, **kw: GroundedSAM(**kw).cache_key(SimpleNamespace(concepts=CTX.concepts, teacher=teacher))
+    plain, photo = key(clip("{}")), key(clip("a photo of {}"))
+    assert plain != photo
+    assert plain["segments"]["teacher"] == clip("{}").cache_key()  # unchanged for the default template
+    assert key(clip("{}"), top_k=None) == key(clip("a photo of {}"), top_k=None)  # no ranking, no teacher

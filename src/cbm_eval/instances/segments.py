@@ -284,8 +284,8 @@ class GroundedSAM(SegmentSource):
 
     def segment_key(self, ctx):
         key = super().segment_key(ctx)
-        if self.top_k is not None and ctx.teacher is not None:  # the teacher ranks concepts per image
-            key["teacher"] = ctx.teacher.cache_key()
+        if self.top_k is not None and ctx.teacher is not None:  # the teacher ranks concepts per image by text
+            key["teacher"] = ctx.teacher.cache_key() | ctx.teacher.text_key()
         return key
 
     def prepare(self, ctx, split):
