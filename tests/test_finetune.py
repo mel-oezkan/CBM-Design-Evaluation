@@ -137,3 +137,11 @@ def test_the_on_val_feed_serves_every_train_and_val_image_once(base_cfg):
         return sorted(map(tuple, torch.cat([x, y[:, None].float(), t], 1).round(decimals=4).tolist()))
 
     assert rows(served) == rows(expected)
+
+
+def test_a_batch_larger_than_the_fit_split_is_refused_by_name(base_cfg):
+    """With `drop_last`, a fit split smaller than `finetune.batch_size` gives no batch (#73): refuse it."""
+    cfg = _cfg(base_cfg, {"name": "joint", "epochs": 2, "select": "train_acc",
+                          "finetune": {**FT, "batch_size": 10_000}})
+    with pytest.raises(ValueError, match=r"finetune\.batch_size` to at most \d+"):
+        run(cfg, save=False)
