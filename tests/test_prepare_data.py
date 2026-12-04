@@ -1,6 +1,7 @@
 """The dataset folder checks of ``cbm_eval.data.prepare`` on small fake folders (offline: no downloads)."""
 
 import hashlib
+import http.client
 import pickle
 import re
 import shutil
@@ -8,6 +9,7 @@ import tarfile
 import urllib.error
 import urllib.request
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -334,3 +336,39 @@ def test_prepare_extracts_a_verified_archive_atomically(waterbirds, monkeypatch)
     )
     assert prepare("waterbirds", root, expect) == []  # reuses the archive: no download
     assert not stale.parent.exists() and not (root / name).exists()
+
+
+def test_prepare_reports_a_failed_conversion(subpopbench_metashift):
+    root, expect = subpopbench_metashift
+    (root / "metashift" / "metadata_metashift.csv").write_text(
+        "path,y\nx,1\n"
+    )  # columns changed upstream
+    [msg] = prepare("metashift", root, expect)
+    assert msg.startswith("conversion failed: KeyError")
+
+
+def test_prepare_reports_a_download_cut_off_mid_file(tmp_path, monkeypatch):
+    def dropped(*a, **k):
+        raise http.client.IncompleteRead(b"partial", 100)  # not an OSError
+
+    monkeypatch.setattr(urllib.request, "urlopen", dropped)
+    [msg] = prepare("waterbirds", tmp_path)
+    assert msg.startswith("download or extraction failed: IncompleteRead")
+
+
+def test_a_cut_off_conversion_leaves_no_metadata_csv(
+    subpopbench_metashift, monkeypatch
+):
+    root, expect = subpopbench_metashift
+
+    def cut_off(self, path, **k):
+        Path(path).write_text("filename,y")  # half written, then Ctrl-C or a full disk
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(pd.DataFrame, "to_csv", cut_off)
+    assert prepare("metashift", root, expect)[0].startswith(
+        "conversion failed: OSError"
+    )
+    assert not any(
+        p.name.startswith("metadata.csv") for p in (root / "metashift").iterdir()
+    )

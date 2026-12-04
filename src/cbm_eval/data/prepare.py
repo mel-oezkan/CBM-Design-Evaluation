@@ -5,12 +5,13 @@ that fill it (URL and SHA-256), the terms of use, and a check. :func:`check` com
 against expected counts (files, rows, split sizes) and then builds the registered loader on it;
 each problem comes back as one message that says what is wrong. :func:`prepare` downloads only
 what is missing and never overwrites an existing folder. Tests run the checks on small fake
-folders with their own ``expect`` counts; the download code is not tested (no network in tests).
+folders with their own ``expect`` counts, and run extraction from a local archive (no network).
 """
 
 from __future__ import annotations
 
 import hashlib
+import http.client
 import pickle
 import shutil
 import sys
@@ -24,6 +25,7 @@ from typing import Any, Callable
 import pandas as pd
 
 from ..registry import DATASETS
+from ..utils import atomic_path
 
 SCRIPT = "uv run python scripts/prepare_data.py"
 _UA = {
@@ -425,9 +427,11 @@ def convert_metashift(folder: Path) -> list[str]:
         return [
             f"{src}: some filenames do not contain '{marker}/', e.g. {meta['filename'][rel.index(None)]}"
         ]
-    meta.assign(filename=rel)[["filename", "y", "a", "split"]].to_csv(
-        folder / "metadata.csv", index=False
-    )
+    # a write cut off by Ctrl-C or a full disk must leave no half file: prepare refuses an existing one
+    with atomic_path(folder / "metadata.csv") as tmp:
+        meta.assign(filename=rel)[["filename", "y", "a", "split"]].to_csv(
+            tmp, index=False
+        )
     print(f"  wrote {folder / 'metadata.csv'} from {src.name}")
     return []
 
@@ -679,7 +683,10 @@ def prepare(
             *problems,
         ]
     if r.convert is not None:
-        return r.convert(folder) or check(name, root, expect)
+        try:
+            return r.convert(folder) or check(name, root, expect)
+        except Exception as e:  # noqa: BLE001 - the input comes from another tool and can be cut off or change columns
+            return [f"conversion failed: {type(e).__name__}: {e}"]
     for a in (
         r.archives
     ):  # extracted by hand under the archive's name: rename, don't download again
@@ -691,7 +698,8 @@ def prepare(
     try:
         for a in r.archives:
             extract(a, fetch(a, root), root)
-    except (OSError, RuntimeError, tarfile.TarError) as e:
+    # HTTPException: a connection dropped mid-download raises IncompleteRead, which is no OSError
+    except (OSError, RuntimeError, tarfile.TarError, http.client.HTTPException) as e:
         left = f"; remove {folder} before you retry" if folder.exists() else ""
         return [f"download or extraction failed: {type(e).__name__}: {e}{left}"]
     return check(name, root, expect)
