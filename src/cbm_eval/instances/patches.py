@@ -22,7 +22,13 @@ class PatchInstances(InstanceSource):
     def build(self, ctx, split):
         fs = ctx.split(split)
         if fs.patch_features is None:
-            raise RuntimeError(f"{type(ctx.backbone).__name__} gives no patch features for `instances: patches`")
+            raise RuntimeError(
+                f"{type(ctx.backbone).__name__} gives no patch features for `instances: patches`"
+            )
         n, p, _ = fs.patch_features.shape
-        return InstanceSplit(features=fs.patch_features, mask=torch.ones(n, p, dtype=torch.bool),
-                             area=torch.full((n, p), 1.0 / p), grid_aligned=True)
+        return InstanceSplit(
+            features=fs.patch_features,
+            mask=torch.ones(n, p, dtype=torch.bool),
+            area=torch.full((n, p), 1.0 / p),
+            grid_aligned=True,
+        )

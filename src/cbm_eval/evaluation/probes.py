@@ -6,7 +6,9 @@ import torch
 import torch.nn.functional as F
 
 
-def fit_logistic(x: torch.Tensor, y: torch.Tensor, n_classes: int, l2: float = 1e-3, steps: int = 200):
+def fit_logistic(
+    x: torch.Tensor, y: torch.Tensor, n_classes: int, l2: float = 1e-3, steps: int = 200
+):
     """Multinomial logistic regression fitted with full-batch L-BFGS on standardized inputs."""
     mean, std = x.mean(0), x.std(0).clamp_min(1e-6)
     w = torch.zeros(x.shape[1], n_classes, requires_grad=True)

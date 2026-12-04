@@ -14,7 +14,9 @@ _IMAGENET = ((0.485, 0.456, 0.406), (0.229, 0.224, 0.225))
 
 @BACKBONES.register("resnet")
 class ResNetBackbone(Backbone):
-    def __init__(self, model: str = "resnet50", weights: str = "DEFAULT", image_size: int = 224):
+    def __init__(
+        self, model: str = "resnet50", weights: str = "DEFAULT", image_size: int = 224
+    ):
         super().__init__()
         self.model_name, self.weights, self.image_size = model, weights, image_size
         net = getattr(torchvision.models, model)(weights=weights)
@@ -24,10 +26,21 @@ class ResNetBackbone(Backbone):
         self.patch_grid = image_size // 32
 
     def cache_key(self):
-        return {"name": "resnet", "model": self.model_name, "weights": self.weights, "image_size": self.image_size}
+        return {
+            "name": "resnet",
+            "model": self.model_name,
+            "weights": self.weights,
+            "image_size": self.image_size,
+        }
 
     def transform(self):
-        return T.Compose([T.Resize((self.image_size, self.image_size)), T.ToTensor(), T.Normalize(*_IMAGENET)])
+        return T.Compose(
+            [
+                T.Resize((self.image_size, self.image_size)),
+                T.ToTensor(),
+                T.Normalize(*_IMAGENET),
+            ]
+        )
 
     def to(self, device):
         self.trunk.to(device)

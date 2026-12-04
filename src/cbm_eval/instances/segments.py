@@ -31,7 +31,9 @@ from .base import InstanceSource, _concepts
 
 log = logging.getLogger(__name__)
 
-_MASK_RES = 64  # stored masks are cropped to their box and fit into this many pixels per side
+_MASK_RES = (
+    64  # stored masks are cropped to their box and fit into this many pixels per side
+)
 
 
 @dataclass
@@ -64,7 +66,12 @@ def _bounds(mask: np.ndarray) -> tuple[float, float, float, float]:
 
 
 def _resize_mask(mask: np.ndarray, wh: tuple[int, int]) -> np.ndarray:
-    return np.asarray(Image.fromarray(mask.astype(np.uint8) * 255).resize(wh, Image.NEAREST)) > 127
+    return (
+        np.asarray(
+            Image.fromarray(mask.astype(np.uint8) * 255).resize(wh, Image.NEAREST)
+        )
+        > 127
+    )
 
 
 def pack(seg: Segment, size: tuple[int, int]) -> dict[str, Any]:
@@ -73,7 +80,13 @@ def pack(seg: Segment, size: tuple[int, int]) -> dict[str, Any]:
         x0, y0, x1, y1 = _int_box(seg.box, size)
         crop = seg.mask[y0:y1, x0:x1]
         scale = min(1.0, _MASK_RES / max(crop.shape))
-        small = _resize_mask(crop, (max(1, round(crop.shape[1] * scale)), max(1, round(crop.shape[0] * scale))))
+        small = _resize_mask(
+            crop,
+            (
+                max(1, round(crop.shape[1] * scale)),
+                max(1, round(crop.shape[0] * scale)),
+            ),
+        )
         rec["mask"] = (np.packbits(small), small.shape)
     return rec
 
@@ -103,18 +116,36 @@ class SegmentSource(InstanceSource):
     mask (much cheaper; the image is resized to a square so masks map onto the patch grid).
     """
 
-    def __init__(self, max_segments: int = 16, min_pixels: int = 256, max_frac: float = 0.9,
-                 merge_iou: float = 0.8, encode: str = "crop", margin: float = 0.1, background: str = "mean",
-                 batch_size: int = 8, encode_batch_size: int = 128):
+    def __init__(
+        self,
+        max_segments: int = 16,
+        min_pixels: int = 256,
+        max_frac: float = 0.9,
+        merge_iou: float = 0.8,
+        encode: str = "crop",
+        margin: float = 0.1,
+        background: str = "mean",
+        batch_size: int = 8,
+        encode_batch_size: int = 128,
+    ):
         if encode not in ("crop", "pool"):
             raise ValueError(f"Unknown segment encoding '{encode}' (use crop or pool)")
         if background not in ("mean", "keep"):
             raise ValueError(f"Unknown background '{background}' (use mean or keep)")
-        self.max_segments, self.min_pixels, self.max_frac, self.merge_iou = max_segments, min_pixels, max_frac, merge_iou
+        self.max_segments, self.min_pixels, self.max_frac, self.merge_iou = (
+            max_segments,
+            min_pixels,
+            max_frac,
+            merge_iou,
+        )
         self.encode, self.margin, self.background = encode, margin, background
         self.batch_size, self.encode_batch_size = batch_size, encode_batch_size
-        self.seg_kw: dict[str, Any] = {"max_segments": max_segments, "min_pixels": min_pixels,
-                                       "max_frac": max_frac, "merge_iou": merge_iou}
+        self.seg_kw: dict[str, Any] = {
+            "max_segments": max_segments,
+            "min_pixels": min_pixels,
+            "max_frac": max_frac,
+            "merge_iou": merge_iou,
+        }
         self.kw = {"encode": encode, "margin": margin, "background": background}
 
     # -- proposals ------------------------------------------------------------------------------
@@ -132,7 +163,9 @@ class SegmentSource(InstanceSource):
         """Called once per split before ``propose`` (e.g. to rank concepts per image)."""
 
     @abstractmethod
-    def propose(self, images: list[Image.Image], index: list[int], ctx) -> list[list[Segment]]:
+    def propose(
+        self, images: list[Image.Image], index: list[int], ctx
+    ) -> list[list[Segment]]:
         """Raw segments for a batch of images; ``index`` are their positions in the split."""
 
     def postprocess(self, segs: list[Segment], size: tuple[int, int]) -> list[Segment]:
@@ -151,25 +184,54 @@ class SegmentSource(InstanceSource):
                     break
             else:
                 kept.append((s, m))
-        out = [Segment(_bounds(m), s.score, s.concept, m) for s, m in kept[: self.max_segments]]
+        out = [
+            Segment(_bounds(m), s.score, s.concept, m)
+            for s, m in kept[: self.max_segments]
+        ]
         return out or [Segment((0.0, 0.0, float(w), float(h)), 0.0, -1, None)]
 
-    def _segments(self, ctx, split: str, paths: list[str]) -> list[list[dict[str, Any]]]:
+    def _segments(
+        self, ctx, split: str, paths: list[str]
+    ) -> list[list[dict[str, Any]]]:
         dataset, part = ctx.source(split)
-        key = {"dataset": dataset.cache_key(), "split": part, "segmenter": self.segment_key(ctx)}
-        path = ctx.cache_dir / "segments" / dataset.name / f"{part}-{stable_hash(key)}.pt"
+        key = {
+            "dataset": dataset.cache_key(),
+            "split": part,
+            "segmenter": self.segment_key(ctx),
+        }
+        path = (
+            ctx.cache_dir / "segments" / dataset.name / f"{part}-{stable_hash(key)}.pt"
+        )
         if path.exists():
             return torch.load(path, weights_only=False)
         records: list[list[dict[str, Any]]] = []
-        with rng_preserved():  # loading and running the segmenter must not shift the run's random draws
+        with (
+            rng_preserved()
+        ):  # loading and running the segmenter must not shift the run's random draws
             self.prepare(ctx, split)
             for start in range(0, len(paths), self.batch_size):
-                images = [Image.open(p).convert("RGB") for p in paths[start : start + self.batch_size]]
-                proposals = self.propose(images, list(range(start, start + len(images))), ctx)
+                images = [
+                    Image.open(p).convert("RGB")
+                    for p in paths[start : start + self.batch_size]
+                ]
+                proposals = self.propose(
+                    images, list(range(start, start + len(images))), ctx
+                )
                 for image, segs in zip(images, proposals):
-                    records.append([pack(s, image.size) for s in self.postprocess(segs, image.size)])
+                    records.append(
+                        [
+                            pack(s, image.size)
+                            for s in self.postprocess(segs, image.size)
+                        ]
+                    )
                 if (start // self.batch_size) % 50 == 0:
-                    log.info("%s %s: segmented %d/%d images", self.name, split, len(records), len(paths))
+                    log.info(
+                        "%s %s: segmented %d/%d images",
+                        self.name,
+                        split,
+                        len(records),
+                        len(paths),
+                    )
         path.parent.mkdir(parents=True, exist_ok=True)
         atomic_save(records, path)
         return records
@@ -179,9 +241,15 @@ class SegmentSource(InstanceSource):
     def build(self, ctx, split):
         paths = [s.image for s in ctx.samples(split)]
         if not paths or not isinstance(paths[0], str):
-            raise RuntimeError(f"`instances: {self.name}` needs a dataset with image files")
+            raise RuntimeError(
+                f"`instances: {self.name}` needs a dataset with image files"
+            )
         records = self._segments(ctx, split, paths)
-        teacher = ctx.teacher if ctx.teacher is not None and ctx.teacher is not ctx.backbone else None
+        teacher = (
+            ctx.teacher
+            if ctx.teacher is not None and ctx.teacher is not ctx.backbone
+            else None
+        )
         encoders = [ctx.backbone] + ([teacher] if teacher is not None else [])
         for enc in encoders:
             if enc.transform() is None:
@@ -191,7 +259,10 @@ class SegmentSource(InstanceSource):
         areas, regions, concepts = [], [], []
         for start in range(0, len(paths), self.batch_size):
             images, masks = [], []
-            for p, recs in zip(paths[start : start + self.batch_size], records[start : start + self.batch_size]):
+            for p, recs in zip(
+                paths[start : start + self.batch_size],
+                records[start : start + self.batch_size],
+            ):
                 image = Image.open(p).convert("RGB")
                 segs = [unpack(r, image.size) for r in recs]
                 ms = np.stack([s.full_mask(image.size) for s in segs])
@@ -202,15 +273,28 @@ class SegmentSource(InstanceSource):
                 if grid:
                     regions.append(_coverage(ms, grid) > 0)
             for e, enc in enumerate(encoders):
-                feats[e] += self._encode_crops(enc, images, masks) if self.encode == "crop" \
+                feats[e] += (
+                    self._encode_crops(enc, images, masks)
+                    if self.encode == "crop"
                     else _encode_pooled(enc, images, masks)
+                )
             if (start // self.batch_size) % 50 == 0:
-                log.info("%s %s: encoded %d/%d images", self.name, split, len(areas), len(paths))
+                log.info(
+                    "%s %s: encoded %d/%d images",
+                    self.name,
+                    split,
+                    len(areas),
+                    len(paths),
+                )
         mask = _pad([torch.ones(len(a), dtype=torch.bool) for a in areas], False)
         return InstanceSplit(
-            features=_pad(feats[0], 0.0), mask=mask, area=_pad(areas, 0.0),
+            features=_pad(feats[0], 0.0),
+            mask=mask,
+            area=_pad(areas, 0.0),
             teacher_features=_pad(feats[1], 0.0) if teacher is not None else None,
-            regions=_pad(regions, False) if grid else None, concepts=_pad(concepts, -1))
+            regions=_pad(regions, False) if grid else None,
+            concepts=_pad(concepts, -1),
+        )
 
     def _encode_crops(self, enc, images, masks) -> list[torch.Tensor]:
         crops = [self._crop(im, m) for im, ms in zip(images, masks) for m in ms]
@@ -240,7 +324,9 @@ def _coverage(masks: np.ndarray, grid: int) -> torch.Tensor:
 
 def _encode_pooled(enc, images, masks) -> list[torch.Tensor]:
     if not enc.patch_grid:
-        raise RuntimeError(f"{type(enc).__name__} gives no patch tokens for `encode: pool`")
+        raise RuntimeError(
+            f"{type(enc).__name__} gives no patch tokens for `encode: pool`"
+        )
     tf = enc.transform()
     batch = torch.stack([tf(im.resize((448, 448))) for im in images])
     tokens = enc.encode_patches(batch).float().cpu()  # (B, P, D)
@@ -269,22 +355,34 @@ class GroundedSAM(SegmentSource):
     needs_concepts = True
     use_sam = True
 
-    def __init__(self, top_k: int | None = 10, boxes_per_concept: int = 2, detector: Any = None, sam: Any = None,
-                 **kw):
+    def __init__(
+        self,
+        top_k: int | None = 10,
+        boxes_per_concept: int = 2,
+        detector: Any = None,
+        sam: Any = None,
+        **kw,
+    ):
         super().__init__(**kw)
         self.top_k, self.boxes_per_concept = top_k, boxes_per_concept
         self.detector = detector if hasattr(detector, "detect") else None
         self.sam = sam if hasattr(sam, "from_boxes") else None
         self.detector_kw = detector if isinstance(detector, dict) else {}
         self.sam_kw = sam if isinstance(sam, dict) else {}
-        self.seg_kw |= {"top_k": top_k, "boxes_per_concept": boxes_per_concept, "detector": self.detector_kw}
+        self.seg_kw |= {
+            "top_k": top_k,
+            "boxes_per_concept": boxes_per_concept,
+            "detector": self.detector_kw,
+        }
         if self.use_sam:
             self.seg_kw["sam"] = self.sam_kw
         self._prompts: list[list[int]] = []
 
     def segment_key(self, ctx):
         key = super().segment_key(ctx)
-        if self.top_k is not None and ctx.teacher is not None:  # the teacher ranks concepts per image
+        if (
+            self.top_k is not None and ctx.teacher is not None
+        ):  # the teacher ranks concepts per image
             key["teacher"] = ctx.teacher.cache_key()
         return key
 
@@ -307,7 +405,9 @@ class GroundedSAM(SegmentSource):
             self.sam = SAMSegmenter(device=ctx.device, **self.sam_kw)
         names = ctx.concepts.names
         prompts = [self._prompts[i] for i in index]
-        detections = self.detector.detect(images, [[names[k] for k in ks] for ks in prompts])
+        detections = self.detector.detect(
+            images, [[names[k] for k in ks] for ks in prompts]
+        )
         out = []
         for image, ks, dets in zip(images, prompts, detections):
             per_concept: dict[int, list] = defaultdict(list)
@@ -315,8 +415,14 @@ class GroundedSAM(SegmentSource):
                 if d.label >= 0 and len(per_concept[d.label]) < self.boxes_per_concept:
                     per_concept[d.label].append(d)
             chosen = [d for ds in per_concept.values() for d in ds]
-            masks = self.sam.from_boxes(image, [d.box for d in chosen]) if self.use_sam else [None] * len(chosen)
-            out.append([Segment(d.box, d.score, ks[d.label], m) for d, m in zip(chosen, masks)])
+            masks = (
+                self.sam.from_boxes(image, [d.box for d in chosen])
+                if self.use_sam
+                else [None] * len(chosen)
+            )
+            out.append(
+                [Segment(d.box, d.score, ks[d.label], m) for d, m in zip(chosen, masks)]
+            )
         return out
 
 
@@ -336,12 +442,18 @@ class SAMGrid(SegmentSource):
 
     name = "sam_grid"
 
-    def __init__(self, points_per_side: int = 8, min_iou: float = 0.85, sam: Any = None, **kw):
+    def __init__(
+        self, points_per_side: int = 8, min_iou: float = 0.85, sam: Any = None, **kw
+    ):
         super().__init__(**kw)
         self.points_per_side, self.min_iou = points_per_side, min_iou
         self.sam = sam if hasattr(sam, "from_points") else None
         self.sam_kw = sam if isinstance(sam, dict) else {}
-        self.seg_kw |= {"points_per_side": points_per_side, "min_iou": min_iou, "sam": self.sam_kw}
+        self.seg_kw |= {
+            "points_per_side": points_per_side,
+            "min_iou": min_iou,
+            "sam": self.sam_kw,
+        }
 
     def propose(self, images, index, ctx):
         from ..grounding import SAMSegmenter
@@ -352,7 +464,17 @@ class SAMGrid(SegmentSource):
         for image in images:
             w, h = image.size
             n = self.points_per_side
-            points = [((i + 0.5) * w / n, (j + 0.5) * h / n) for j in range(n) for i in range(n)]
+            points = [
+                ((i + 0.5) * w / n, (j + 0.5) * h / n)
+                for j in range(n)
+                for i in range(n)
+            ]
             masks, scores = self.sam.from_points(image, points)
-            out.append([Segment(_bounds(m), s, -1, m) for m, s in zip(masks, scores) if s >= self.min_iou and m.any()])
+            out.append(
+                [
+                    Segment(_bounds(m), s, -1, m)
+                    for m, s in zip(masks, scores)
+                    if s >= self.min_iou and m.any()
+                ]
+            )
         return out

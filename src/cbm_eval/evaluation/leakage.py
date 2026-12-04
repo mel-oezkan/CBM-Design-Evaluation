@@ -31,9 +31,19 @@ def _ground_truth(cbm, ctx, split: str) -> torch.Tensor | None:
 
 @EVALUATION.register("leakage")
 class LeakageEvaluator(Evaluator):
-    def __init__(self, fractions: tuple[float, ...] = (0.0, 0.1, 0.25, 0.5, 1.0), repeats: int = 5,
-                 split: str = "test", probe_split: str = "val"):
-        self.fractions, self.repeats, self.split, self.probe_split = fractions, repeats, split, probe_split
+    def __init__(
+        self,
+        fractions: tuple[float, ...] = (0.0, 0.1, 0.25, 0.5, 1.0),
+        repeats: int = 5,
+        split: str = "test",
+        probe_split: str = "val",
+    ):
+        self.fractions, self.repeats, self.split, self.probe_split = (
+            fractions,
+            repeats,
+            split,
+            probe_split,
+        )
 
     def evaluate(self, cbm, ctx):
         out: dict[str, float] = {}
@@ -55,19 +65,28 @@ class LeakageEvaluator(Evaluator):
                     logits = cbm.predict(x, intervene=(mask, gt), bag=bag)[0]
                     accs.append(float((logits.argmax(1) == y).float().mean()))
                 out[f"intervention.acc@{f:g}"] = sum(accs) / len(accs)
-            out["intervention.gain"] = out[f"intervention.acc@{max(self.fractions):g}"] - \
-                out[f"intervention.acc@{min(self.fractions):g}"]
+            out["intervention.gain"] = (
+                out[f"intervention.acc@{max(self.fractions):g}"]
+                - out[f"intervention.acc@{min(self.fractions):g}"]
+            )
 
         pfs = ctx.split(self.probe_split)
-        c_probe, c_eval = cbm.image_concepts(*ctx.inputs(self.probe_split)), cbm.image_concepts(x, bag)
+        c_probe, c_eval = (
+            cbm.image_concepts(*ctx.inputs(self.probe_split)),
+            cbm.image_concepts(x, bag),
+        )
         binarize = cbm.model.layer.binarize
         soft = fit_logistic(c_probe, pfs.labels, ctx.num_classes)
         hard = fit_logistic(binarize(c_probe), pfs.labels, ctx.num_classes)
         out["probe.soft_acc"] = float((soft(c_eval).argmax(1) == y).float().mean())
-        out["probe.hard_acc"] = float((hard(binarize(c_eval)).argmax(1) == y).float().mean())
+        out["probe.hard_acc"] = float(
+            (hard(binarize(c_eval)).argmax(1) == y).float().mean()
+        )
         out["probe.soft_hard_gap"] = out["probe.soft_acc"] - out["probe.hard_acc"]
 
-        same_attrs = ctx.source(self.split)[0].n_attrs == ctx.dataset.n_attrs  # the probe is fit on training data
+        same_attrs = (
+            ctx.source(self.split)[0].n_attrs == ctx.dataset.n_attrs
+        )  # the probe is fit on training data
         if ctx.dataset.n_attrs > 1 and fs.attrs is not None and same_attrs:
             attr_probe = fit_logistic(c_probe, pfs.attrs, ctx.dataset.n_attrs)
             out["probe.spurious_bacc"] = balanced_accuracy(attr_probe(c_eval), fs.attrs)

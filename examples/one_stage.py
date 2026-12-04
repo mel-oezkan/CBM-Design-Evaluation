@@ -25,8 +25,17 @@ REPO = Path(__file__).resolve().parents[1]
 cfg = load_config(REPO / "configs/anchors/synthetic.yaml", {"device": "cpu"})
 ctx = PipelineBuilder(cfg).context()
 
-concepts = ConceptSet(["concept_03", "Concept 03", "class_2", "concept_07", "distractor_01",
-                       "concept_11", "a concept name with far too many words"])
+concepts = ConceptSet(
+    [
+        "concept_03",
+        "Concept 03",
+        "class_2",
+        "concept_07",
+        "distractor_01",
+        "concept_11",
+        "a concept name with far too many words",
+    ]
+)
 
 # Build a stage from its class and constructor kwargs ...
 rules = RuleFilter(max_words=4)

@@ -37,7 +37,9 @@ class History:
             self.tracker.log(row)
 
     def save(self, path: str | Path) -> None:
-        Path(path).write_text("".join(json.dumps(r, allow_nan=True) + "\n" for r in self.rows))
+        Path(path).write_text(
+            "".join(json.dumps(r, allow_nan=True) + "\n" for r in self.rows)
+        )
 
 
 class WandbTracker:
@@ -50,9 +52,21 @@ class WandbTracker:
     the ``wandb`` module (tests pass a stub); by default it is imported on first use, so install the
     ``tracking`` extra."""
 
-    def __init__(self, project: str, group: str | None = None, entity: str | None = None,
-                 mode: str | None = None, client: Any = None):
-        self.project, self.group, self.entity, self.mode, self.client = project, group, entity, mode, client
+    def __init__(
+        self,
+        project: str,
+        group: str | None = None,
+        entity: str | None = None,
+        mode: str | None = None,
+        client: Any = None,
+    ):
+        self.project, self.group, self.entity, self.mode, self.client = (
+            project,
+            group,
+            entity,
+            mode,
+            client,
+        )
         self.run, self._phases = None, set()
 
     def start(self, cfg: ExperimentConfig) -> None:
@@ -62,10 +76,15 @@ class WandbTracker:
             self.client = wandb
         self._phases = set()
         with rng_preserved():
-            self.run = self.client.init(project=self.project, entity=self.entity, group=self.group or cfg.name,
-                                        name=f"{cfg.name}-{cfg.run_id}-s{cfg.seed}", mode=self.mode,
-                                        config={"run_id": cfg.run_id, "seed": cfg.seed, **factors(cfg)},
-                                        reinit="finish_previous")
+            self.run = self.client.init(
+                project=self.project,
+                entity=self.entity,
+                group=self.group or cfg.name,
+                name=f"{cfg.name}-{cfg.run_id}-s{cfg.seed}",
+                mode=self.mode,
+                config={"run_id": cfg.run_id, "seed": cfg.seed, **factors(cfg)},
+                reinit="finish_previous",
+            )
 
     def log(self, row: dict[str, Any]) -> None:
         phase = row["phase"]
@@ -74,16 +93,29 @@ class WandbTracker:
                 self._phases.add(phase)
                 self.run.define_metric(f"{phase}/epoch")
                 self.run.define_metric(f"{phase}/*", step_metric=f"{phase}/epoch")
-            self.run.log({f"{phase}/{k}": float(v) for k, v in row.items() if k != "phase"})
+            self.run.log(
+                {f"{phase}/{k}": float(v) for k, v in row.items() if k != "phase"}
+            )
 
-    def finish(self, metrics: dict[str, float] | None, train_log: dict[str, float] | None = None) -> None:
+    def finish(
+        self,
+        metrics: dict[str, float] | None,
+        train_log: dict[str, float] | None = None,
+    ) -> None:
         """Close the W&B run: with the run's ``metrics`` as summary, or (None) as failed."""
         if self.run is None:
             return
         with rng_preserved():
             if metrics is not None:
-                summary = metrics | {f"train/{k}": v for k, v in (train_log or {}).items()}
-                self.run.summary.update({k: v for k, v in summary.items()
-                                         if not (isinstance(v, float) and math.isnan(v))})
+                summary = metrics | {
+                    f"train/{k}": v for k, v in (train_log or {}).items()
+                }
+                self.run.summary.update(
+                    {
+                        k: v
+                        for k, v in summary.items()
+                        if not (isinstance(v, float) and math.isnan(v))
+                    }
+                )
             self.run.finish(exit_code=0 if metrics is not None else 1)
         self.run = None
