@@ -112,9 +112,20 @@ class PipelineBuilder:
             self.instances is not None and self.instances.needs_patches
         )
 
+    def _check_concept_labels(self, dataset) -> None:
+        if dataset.concept_names:
+            return
+        labelled = [n for n, e in self.evaluators.items() if e.needs_concept_labels]
+        if labelled:
+            raise ValueError(
+                f"Evaluators {labelled} score concepts against annotations, but dataset "
+                f"'{dataset.name}' has none; remove them from `evaluation:`"
+            )
+
     def context(self) -> Context:
         before = rng_state()
         dataset = DATASETS.build(self.cfg.dataset)
+        self._check_concept_labels(dataset)
         backbone = BACKBONES.build(self.cfg.backbone)
         teacher = BACKBONES.build(self.cfg.teacher) if self.cfg.teacher else None
         eval_datasets = {
@@ -164,6 +175,7 @@ class PipelineBuilder:
                 "The context passed to `run` was built for another dataset, backbone, teacher, "
                 "eval_datasets, instances, device or cache path; pass ctx=None to build one"
             )
+        self._check_concept_labels(ctx.dataset)
         return ctx.for_run(self.cfg)
 
     def concepts(
@@ -212,9 +224,10 @@ class PipelineBuilder:
                 )
             encoder = ctx.backbone.encoder(aux=self.training.needs_aux)
             train_log = self.training.fit(layer, head, aligned, ctx, encoder=encoder)
+            # inputs = fine-tuned features; Context encodes on its own device, which may differ from training's
             ctx.use_encoder(
-                encoder.eval(), num_workers=self.training.num_workers
-            )  # inputs = fine-tuned features
+                encoder.to(ctx.device).eval(), num_workers=self.training.num_workers
+            )
         else:
             train_log = self.training.fit(layer, head, aligned, ctx)
         train_log |= {f"head.{k}": v for k, v in head.stats().items()}

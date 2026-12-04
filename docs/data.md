@@ -14,6 +14,14 @@ Point `dataset.root` at:
   Optional part segmentations for `part_iou` (CUB70, 67 classes):
   `wget https://github.com/hamedbehzadi/CUB70-PartSegmentationDataset/raw/main/AnnotationMasksPerclass.tar.xz`,
   then extract to `<root>/part_segmentations/` (or set `dataset.part_segmentations`).
+- **CIFAR-10 / CIFAR-100** (`cifar10`, `cifar100`): the extracted python version from
+  [the CIFAR page](https://www.cs.toronto.edu/~kriz/cifar.html). `root` is the extracted folder itself
+  (`cifar-10-batches-py/` or `cifar-100-python/`); CIFAR-100 uses its 100 fine labels. Validation is a
+  seeded holdout of the official train split (`val_fraction: 0.1`, `split_seed: 0`). There are no
+  concept annotations, so use label-free discovery (`llm`, `kb`) and alignment (`clip`, `dino`); `human`
+  alignment, `dataset` discovery and the `concepts`, `localization`, `part_iou` and `keypoint_distance`
+  evaluators refuse the dataset. Images stay in memory, so stages that read image files (`vlm`
+  discovery, the `grounding_dino` scorer, segment instance sources) refuse them too.
 - **MetaShift**: a folder with `metadata.csv` (`filename, y, a, split`), as produced by the
   [SubpopBench](https://github.com/YyzHarry/SubpopBench) preprocessing scripts.
 - **Synthetic**: generated in memory; no `root` needed. Pair it with the `toy` backbone for fully
@@ -32,6 +40,11 @@ next to it (`<file>.last_used`) records the time. `cbm-eval cache prune` deletes
 that no run used for 5 days (`--unused-days`; `--dry-run` only lists them). Clean features and the
 LLM/VLM caches have no marker and are never deleted. Deleting a cache does not change results: the
 next run that needs it extracts it again.
+
+Every cache file is written to a temporary `<file>.<token>.partial` next to it and renamed when it is
+complete. A run killed during a write (a crash, or a Modal job stopped at its time limit) leaves only
+the `.partial` file, which no run reads: the next run computes the cache again. `cbm-eval cache prune`
+also deletes `.partial` files older than `--unused-days`, anywhere in the cache.
 
 | Cache | Size (CUB) | Pruned when unused |
 |---|---|---|
