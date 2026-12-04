@@ -12,7 +12,7 @@ import torch
 
 from ..registry import Registry
 from ..structures import ConceptSet
-from ..utils import rng_preserved, stable_hash
+from ..utils import atomic_save, rng_preserved, stable_hash
 from .common import match_names
 
 if TYPE_CHECKING:
@@ -26,7 +26,10 @@ class OracleScorer:
     def score(self, concepts: ConceptSet, ctx: "Context", split: str) -> torch.Tensor:
         fs = ctx.split(split)
         if fs.concept_labels is None:
-            raise RuntimeError("oracle scorer needs a dataset with concept annotations")
+            raise RuntimeError(
+                f"The oracle scorer needs concept annotations, which split '{split}' lacks; "
+                "use `scorer: grounding_dino`"
+            )
         idx = match_names(concepts.names, ctx.dataset.concept_names)
         out = torch.zeros(len(fs), len(concepts))
         for k, j in enumerate(idx):
@@ -75,7 +78,7 @@ class GroundingDINOScorer:
         ):  # loading and running the detector must not shift the run's random draws
             out = self._detect(concepts, ctx, split)
         path.parent.mkdir(parents=True, exist_ok=True)
-        torch.save(out, path)
+        atomic_save(out, path)
         return out
 
     def _detect(self, concepts: ConceptSet, ctx: "Context", split: str) -> torch.Tensor:

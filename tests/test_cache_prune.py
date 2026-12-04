@@ -87,3 +87,20 @@ def test_cli_cache_prune(tmp_path, capsys):
     assert stale.exists()
     main(["cache", "prune", "--cache", str(tmp_path)])
     assert not stale.exists()
+
+
+def test_prune_deletes_stale_partial_writes_anywhere_and_keeps_fresh_ones(tmp_path):
+    import os
+
+    old, new = (
+        tmp_path / "instances" / "ds" / "train-a.pt.11.partial",
+        tmp_path / "features" / "x.pt.12.partial",
+    )
+    for p, days in ((old, 6), (new, 1)):
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"x")
+        t = (NOW - timedelta(days=days)).timestamp()
+        os.utime(p, (t, t))
+    assert prune(tmp_path, 5, now=NOW, dry_run=True) == [old] and old.exists()
+    assert prune(tmp_path, 5, now=NOW) == [old]
+    assert not old.exists() and new.exists()
