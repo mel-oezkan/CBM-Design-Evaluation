@@ -6,7 +6,7 @@ marker file next to it (``<file>.last_used``). ``prune`` deletes every marked fi
 older than ``unused_days``. Files without a marker (clean features, LLM/VLM answers, instances) are
 never deleted. Deleting a cache never changes results: the next run that needs it extracts it again.
 
-Cache files are written to a ``<file>.<pid>.partial`` sibling and renamed when complete
+Cache files are written to a ``<file>.<token>.partial`` sibling and renamed when complete
 (``utils.atomic_path``). A write killed mid-way (a Modal timeout) leaves only that ``.partial`` file,
 which no run reads; ``prune`` deletes the ones older than ``unused_days`` anywhere in the cache.
 

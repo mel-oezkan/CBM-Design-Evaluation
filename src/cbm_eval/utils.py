@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import random
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
@@ -61,9 +62,10 @@ def stable_hash(obj: Any, n: int = 12) -> str:
 def atomic_path(path: str | Path) -> Iterator[Path]:
     """A temporary sibling of ``path`` to write to; it replaces ``path`` only if the block finishes. A
     write cut off by a crash or a timeout leaves no file at ``path``, so the next run recomputes instead
-    of reading a truncated cache. The name holds the process id, so parallel writers never share one."""
+    of reading a truncated cache. The name holds a random token, not the process id: containers on a
+    shared Modal volume have their own process ids, so two of them can have the same one."""
     path = Path(path)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}{PARTIAL}")
+    tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:12]}{PARTIAL}")  # os.urandom: no global RNG draw
     try:
         yield tmp
         os.replace(tmp, path)  # atomic on POSIX: readers see the old file or the whole new one
