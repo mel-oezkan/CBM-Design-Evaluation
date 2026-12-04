@@ -174,6 +174,8 @@ These keys apply to every scheme:
 | `head_on_augmented` | false | `sequential` only: fit the head on predictions for augmented views (needs `augment`) |
 
 Change them in the config, never in the code: `{name: joint, concept_weight: 0.1, epochs: 100}`.
+`finetune`, `augment` and `aux` take a mapping of their own options. An empty mapping (`finetune: {}`)
+turns the option on with its defaults. Only `null`, or no key, turns it off.
 
 ## Instance bags
 
