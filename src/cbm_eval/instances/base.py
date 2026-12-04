@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import torch
 
 from ..structures import InstanceSplit
-from ..utils import rng_preserved, stable_hash
+from ..utils import atomic_save, rng_preserved, stable_hash
 
 if TYPE_CHECKING:
     from ..context import Context
@@ -63,7 +63,7 @@ def load_instances(ctx: "Context", source: InstanceSource, split: str) -> Instan
                 if data[k] is not None:
                     data[k] = data[k].half()
             path.parent.mkdir(parents=True, exist_ok=True)
-            torch.save(data, path)
+            atomic_save(data, path)
     inst.features = inst.features.float()
     if inst.teacher_features is not None:
         inst.teacher_features = inst.teacher_features.float()

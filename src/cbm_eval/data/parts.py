@@ -19,7 +19,7 @@ import torch.nn.functional as F
 from PIL import Image
 
 from ..structures import PartSplit
-from ..utils import stable_hash
+from ..utils import atomic_save, stable_hash
 from .base import ImageDataset
 
 Op = tuple[str, tuple[int, ...]]
@@ -127,5 +127,5 @@ def load_parts(dataset: ImageDataset, split: str, cache_dir: str | Path, ops: li
                 seg_groups=list(spec.seg_groups), concept_keypoints=spec.concept_keypoints,
                 concept_segs=spec.concept_segs)
     path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(data, path)
+    atomic_save(data, path)
     return PartSplit(**data)

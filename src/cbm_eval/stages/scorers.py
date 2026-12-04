@@ -12,7 +12,7 @@ import torch
 
 from ..registry import Registry
 from ..structures import ConceptSet
-from ..utils import rng_preserved, stable_hash
+from ..utils import atomic_save, rng_preserved, stable_hash
 from .common import match_names
 
 if TYPE_CHECKING:
@@ -60,7 +60,7 @@ class GroundingDINOScorer:
         with rng_preserved():  # loading and running the detector must not shift the run's random draws
             out = self._detect(concepts, ctx, split)
         path.parent.mkdir(parents=True, exist_ok=True)
-        torch.save(out, path)
+        atomic_save(out, path)
         return out
 
     def _detect(self, concepts: ConceptSet, ctx: "Context", split: str) -> torch.Tensor:
