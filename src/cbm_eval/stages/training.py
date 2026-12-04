@@ -573,8 +573,9 @@ class _Base(Training):
         self.concept_train_on_val = train_on_val if concept_train_on_val is None else concept_train_on_val
         self.drop_last = drop_last
         self.concept_loss, self.device = concept_loss, device
-        self.finetune = Finetune(**finetune) if finetune else None  # unknown keys raise TypeError
-        self.augment = Augment(**augment) if augment else None
+        # `finetune: {}` / `augment: {}` mean the defaults, not "off" (only None is off); unknown keys raise TypeError
+        self.finetune = Finetune(**finetune) if finetune is not None else None
+        self.augment = Augment(**augment) if augment is not None else None
         self.aux = Aux(**aux) if aux is not None else None  # `aux: {}` means the defaults, not "off"
         if self.aux is not None and self.finetune is None and not self.aux_reaches_head:
             raise ValueError(f"`stages.training.aux` would only train a discarded auxiliary concept layer: on a frozen "
