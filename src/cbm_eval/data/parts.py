@@ -32,7 +32,12 @@ def input_geometry(transform) -> list[Op]:
     ops: list[Op] = []
     for t in getattr(transform, "transforms", []):
         if isinstance(t, T.Resize):
-            ops.append(("resize", tuple(t.size) if isinstance(t.size, (list, tuple)) else (t.size,)))
+            ops.append(
+                (
+                    "resize",
+                    tuple(t.size) if isinstance(t.size, (list, tuple)) else (t.size,),
+                )
+            )
         elif isinstance(t, T.CenterCrop):
             ops.append(("crop", tuple(t.size)))
         elif "resize" in type(t).__name__.lower() or "crop" in type(t).__name__.lower():
@@ -40,7 +45,9 @@ def input_geometry(transform) -> list[Op]:
     return ops
 
 
-def _resize_shape(size: tuple[float, float], arg: tuple[int, ...]) -> tuple[float, float]:
+def _resize_shape(
+    size: tuple[float, float], arg: tuple[int, ...]
+) -> tuple[float, float]:
     """(w, h) after ``T.Resize(arg)``: an int scales the shorter side, a pair is (h, w)."""
     w, h = size
     if len(arg) == 2:
@@ -50,10 +57,16 @@ def _resize_shape(size: tuple[float, float], arg: tuple[int, ...]) -> tuple[floa
 
 
 def _crop_shape(arg: tuple[int, ...]) -> tuple[float, float]:
-    return (float(arg[0]), float(arg[0])) if len(arg) == 1 else (float(arg[1]), float(arg[0]))
+    return (
+        (float(arg[0]), float(arg[0]))
+        if len(arg) == 1
+        else (float(arg[1]), float(arg[0]))
+    )
 
 
-def map_points(points: np.ndarray, size: tuple[float, float], ops: list[Op]) -> np.ndarray:
+def map_points(
+    points: np.ndarray, size: tuple[float, float], ops: list[Op]
+) -> np.ndarray:
     """(Q, 2) pixel (x, y) in an image of ``size`` (w, h) -> normalized coords in the output frame.
     Points falling outside a crop become NaN."""
     pts = np.asarray(points, dtype=np.float64).reshape(-1, 2).copy()
@@ -72,15 +85,23 @@ def map_points(points: np.ndarray, size: tuple[float, float], ops: list[Op]) -> 
     return pts
 
 
-def map_mask(mask: np.ndarray, size: tuple[int, int], ops: list[Op], seg_size: int) -> torch.Tensor:
+def map_mask(
+    mask: np.ndarray, size: tuple[int, int], ops: list[Op], seg_size: int
+) -> torch.Tensor:
     """(H', W') bool mask (any resolution with the image's aspect) -> (seg_size, seg_size) bool."""
     from torchvision import transforms as T
     from torchvision.transforms import InterpolationMode
 
     img = Image.fromarray(mask.astype(np.uint8) * 255).resize(size, Image.NEAREST)
     for kind, arg in ops:
-        img = T.Resize(arg if len(arg) == 2 else arg[0], interpolation=InterpolationMode.NEAREST)(img) \
-            if kind == "resize" else T.CenterCrop(arg)(img)
+        img = (
+            T.Resize(
+                arg if len(arg) == 2 else arg[0],
+                interpolation=InterpolationMode.NEAREST,
+            )(img)
+            if kind == "resize"
+            else T.CenterCrop(arg)(img)
+        )
     t = torch.from_numpy(np.asarray(img) > 127).float()[None, None]
     return F.interpolate(t, size=(seg_size, seg_size), mode="area")[0, 0] >= 0.5
 
@@ -95,14 +116,24 @@ def _load_mask(paths: list[str]) -> np.ndarray | None:
     return out
 
 
-def load_parts(dataset: ImageDataset, split: str, cache_dir: str | Path, ops: list[Op],
-               seg_size: int = 56) -> PartSplit | None:
+def load_parts(
+    dataset: ImageDataset,
+    split: str,
+    cache_dir: str | Path,
+    ops: list[Op],
+    seg_size: int = 56,
+) -> PartSplit | None:
     """Keypoints and (if the dataset has them) segmentation masks for a split, cached on disk."""
     spec = dataset.part_spec()
     if spec is None:
         return None
-    key = {"dataset": dataset.cache_key(), "spec": spec.cache_key(), "split": split, "ops": ops,
-           "seg_size": seg_size if spec.seg_groups else None}
+    key = {
+        "dataset": dataset.cache_key(),
+        "spec": spec.cache_key(),
+        "split": split,
+        "ops": ops,
+        "seg_size": seg_size if spec.seg_groups else None,
+    }
     path = Path(cache_dir) / "parts" / dataset.name / f"{split}-{stable_hash(key)}.pt"
     if path.exists():
         return PartSplit(**torch.load(path, weights_only=False))
@@ -110,7 +141,11 @@ def load_parts(dataset: ImageDataset, split: str, cache_dir: str | Path, ops: li
     samples = dataset.samples(split)
     Q, G = len(spec.keypoint_groups), len(spec.seg_groups)
     points = torch.full((len(samples), Q, spec.max_points, 2), math.nan)
-    segs = torch.zeros(len(samples), G, seg_size, seg_size, dtype=torch.bool) if G else None
+    segs = (
+        torch.zeros(len(samples), G, seg_size, seg_size, dtype=torch.bool)
+        if G
+        else None
+    )
     for n, s in enumerate(samples):
         ann = s.parts
         if ann is None:
@@ -118,14 +153,21 @@ def load_parts(dataset: ImageDataset, split: str, cache_dir: str | Path, ops: li
         for q, group in enumerate(spec.keypoint_groups):
             pts = ann.points.get(group)
             if pts:
-                points[n, q, : len(pts)] = torch.from_numpy(map_points(np.array(pts), ann.size, ops)).float()
+                points[n, q, : len(pts)] = torch.from_numpy(
+                    map_points(np.array(pts), ann.size, ops)
+                ).float()
         for g, group in enumerate(spec.seg_groups):
             m = _load_mask(ann.masks.get(group, []))
             if m is not None and m.any():
                 segs[n, g] = map_mask(m, ann.size, ops, seg_size)
-    data = dict(points=points, segs=segs, keypoint_groups=list(spec.keypoint_groups),
-                seg_groups=list(spec.seg_groups), concept_keypoints=spec.concept_keypoints,
-                concept_segs=spec.concept_segs)
+    data = dict(
+        points=points,
+        segs=segs,
+        keypoint_groups=list(spec.keypoint_groups),
+        seg_groups=list(spec.seg_groups),
+        concept_keypoints=spec.concept_keypoints,
+        concept_segs=spec.concept_segs,
+    )
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save(data, path)
     return PartSplit(**data)

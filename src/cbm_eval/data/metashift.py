@@ -22,7 +22,9 @@ class MetaShift(ImageDataset):
     name = "metashift"
     n_attrs = 2
 
-    def __init__(self, root: str = "data/metashift", class_names: list[str] | None = None):
+    def __init__(
+        self, root: str = "data/metashift", class_names: list[str] | None = None
+    ):
         self.root = Path(root)
         meta = self.root / "metadata.csv"
         if not meta.exists():

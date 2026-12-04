@@ -18,8 +18,12 @@ if TYPE_CHECKING:
 
 class InstanceSource(ABC):
     needs_patches: bool = False  # reads backbone patch features from the feature cache
-    needs_concepts: bool = False  # depends on the filtered concept set (concept-guided segmentation)
-    cacheable: bool = True  # False when the instances are derived from an existing cache
+    needs_concepts: bool = (
+        False  # depends on the filtered concept set (concept-guided segmentation)
+    )
+    cacheable: bool = (
+        True  # False when the instances are derived from an existing cache
+    )
 
     name: str = "instances"
     kw: dict[str, Any] = {}
@@ -37,8 +41,10 @@ class InstanceSource(ABC):
 
 def _concepts(ctx: "Context"):
     if ctx.concepts is None:
-        raise RuntimeError("This instance source is concept-guided and needs the filtered concept set "
-                           "(run discovery and filtering first)")
+        raise RuntimeError(
+            "This instance source is concept-guided and needs the filtered concept set "
+            "(run discovery and filtering first)"
+        )
     return ctx.concepts
 
 
@@ -47,12 +53,22 @@ def load_instances(ctx: "Context", source: InstanceSource, split: str) -> Instan
     if not source.cacheable:
         inst = source.build(ctx, split)
     else:
-        teacher = ctx.teacher if ctx.teacher is not None and ctx.teacher is not ctx.backbone else None
+        teacher = (
+            ctx.teacher
+            if ctx.teacher is not None and ctx.teacher is not ctx.backbone
+            else None
+        )
         dataset, part = ctx.source(split)
-        key = {"dataset": dataset.cache_key(), "backbone": ctx.backbone.cache_key(),
-               "teacher": teacher.cache_key() if teacher is not None else None,
-               "source": source.cache_key(ctx), "split": part}
-        path = ctx.cache_dir / "instances" / dataset.name / f"{part}-{stable_hash(key)}.pt"
+        key = {
+            "dataset": dataset.cache_key(),
+            "backbone": ctx.backbone.cache_key(),
+            "teacher": teacher.cache_key() if teacher is not None else None,
+            "source": source.cache_key(ctx),
+            "split": part,
+        }
+        path = (
+            ctx.cache_dir / "instances" / dataset.name / f"{part}-{stable_hash(key)}.pt"
+        )
         if path.exists():
             inst = InstanceSplit(**torch.load(path, weights_only=False))
         else:

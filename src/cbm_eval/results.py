@@ -34,22 +34,33 @@ def describe(spec: dict[str, Any] | list | str) -> str:
 
 
 def factors(cfg: ExperimentConfig) -> dict[str, str]:
-    out = {"dataset": describe(cfg.dataset), "backbone": describe(cfg.backbone),
-           "instances": describe(cfg.instances or "global")}
+    out = {
+        "dataset": describe(cfg.dataset),
+        "backbone": describe(cfg.backbone),
+        "instances": describe(cfg.instances or "global"),
+    }
     out |= {stage: describe(cfg.stages[stage]) for stage in STAGE_ORDER}
     return out
 
 
 def _git_commit() -> str | None:
     try:
-        return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True,
-                                       stderr=subprocess.DEVNULL).strip()
+        return subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
     except (OSError, subprocess.CalledProcessError):
         return None
 
 
-def make_row(cfg: ExperimentConfig, metrics: dict[str, float], train_log: dict[str, float],
-             trace: list[tuple[str, int]], duration: float) -> dict[str, Any]:
+def make_row(
+    cfg: ExperimentConfig,
+    metrics: dict[str, float],
+    train_log: dict[str, float],
+    trace: list[tuple[str, int]],
+    duration: float,
+) -> dict[str, Any]:
     return {
         "run_id": cfg.run_id,
         "seed": cfg.seed,
@@ -74,10 +85,17 @@ class ResultsStore:
     def _rows(self) -> list[dict[str, Any]]:
         if not self.path.exists():
             return []
-        return [json.loads(line) for line in self.path.read_text().splitlines() if line.strip()]
+        return [
+            json.loads(line)
+            for line in self.path.read_text().splitlines()
+            if line.strip()
+        ]
 
     def has(self, run_id: str, seed: int) -> bool:
-        return any(r["run_id"] == run_id and r["seed"] == seed and r.get("status") == "ok" for r in self._rows())
+        return any(
+            r["run_id"] == run_id and r["seed"] == seed and r.get("status") == "ok"
+            for r in self._rows()
+        )
 
     def append(self, row: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -85,9 +103,19 @@ class ResultsStore:
             f.write(json.dumps(row, default=float) + "\n")
 
     def append_failure(self, cfg: ExperimentConfig, error: Exception) -> None:
-        self.append({"run_id": cfg.run_id, "seed": cfg.seed, "name": cfg.name, "status": "error",
-                     "error": f"{type(error).__name__}: {error}", "factor": factors(cfg), "tags": cfg.tags,
-                     "config": cfg.to_dict(), "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S")})
+        self.append(
+            {
+                "run_id": cfg.run_id,
+                "seed": cfg.seed,
+                "name": cfg.name,
+                "status": "error",
+                "error": f"{type(error).__name__}: {error}",
+                "factor": factors(cfg),
+                "tags": cfg.tags,
+                "config": cfg.to_dict(),
+                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            }
+        )
 
     def load(self, include_failed: bool = False) -> pd.DataFrame:
         """Flat frame with columns like ``factor.discovery`` and ``metric.shift.test.wga``.
@@ -97,5 +125,9 @@ class ResultsStore:
         rows = [r for r in self._rows() if include_failed or r.get("status") == "ok"]
         if not rows:
             return pd.DataFrame()
-        df = pd.json_normalize([{k: v for k, v in r.items() if k != "config"} for r in rows])
-        return df.drop_duplicates(["run_id", "seed"], keep="last").reset_index(drop=True)
+        df = pd.json_normalize(
+            [{k: v for k, v in r.items() if k != "config"} for r in rows]
+        )
+        return df.drop_duplicates(["run_id", "seed"], keep="last").reset_index(
+            drop=True
+        )
