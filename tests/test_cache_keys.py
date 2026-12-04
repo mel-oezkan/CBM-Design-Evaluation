@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from cbm_eval.backbones.clip import CLIPBackbone
 from cbm_eval.backbones.inception import InceptionBackbone
 from cbm_eval.backbones.toy import ToyBackbone
 from cbm_eval.data.cifar import CIFAR10, CIFAR100
@@ -41,6 +42,13 @@ def init_params(cls) -> set[str]:
     return names
 
 
+def _clip(model: str = "ViT-B-16", pretrained: str = "openai", template: str = "{}", image_size: int = 224):
+    """A ``CLIPBackbone`` without ``__init__``, which loads OpenCLIP weights; only the keyed attributes."""
+    bb = CLIPBackbone.__new__(CLIPBackbone)
+    bb.model_name, bb.pretrained, bb.template = model, pretrained, template
+    return bb
+
+
 def _metadata(root, header: str):
     root.mkdir(parents=True, exist_ok=True)
     (root / "metadata.csv").write_text(header + "\n")
@@ -57,6 +65,10 @@ CASES = {
     "toy": (ToyBackbone, lambda **kw: ToyBackbone(**kw), lambda o: o.cache_key(),
             {"latent_dim": 32, "dim": 64, "seed": 1, "aux_dim": 8},
             {"grid": "patch_grid metadata only; patch features come from the synthetic dataset"}),
+    "clip": (CLIPBackbone, _clip, lambda o: {**o.cache_key(), "text": o.text_key()},  # image and text identity
+             {"model": "ViT-L-14", "pretrained": "laion2b_s32b_b82k", "template": "a photo of {}"},
+             {"image_size": "sets patch_grid only; it must equal the model's input size, which the preprocessing "
+                            "fixes, so one model has one valid value"}),
     "inception": (InceptionBackbone, lambda **kw: InceptionBackbone(**kw), lambda o: o.cache_key(),
                   {"weights": None, "image_size": 331, "mean": [0.5, 0.5, 0.5], "std": [2.0, 2.0, 2.0],
                    "eval_resize": False}, {}),  # weights load lazily, so nothing is downloaded
@@ -151,15 +163,9 @@ def test_patch_feature_cache_keys_on_keypoints(tmp_path):
 def test_grounded_segment_key_includes_the_teachers_text_template():
     """``top_k`` ranks concepts with the teacher's text embeddings, so CLIP's ``template`` keys the
     segments (#94); the default ``"{}"`` keeps the older keys."""
-    from cbm_eval.backbones.clip import CLIPBackbone
-
-    def clip(template):  # skip __init__: it loads OpenCLIP weights
-        bb = CLIPBackbone.__new__(CLIPBackbone)
-        bb.model_name, bb.pretrained, bb.template = "ViT-B-16", "openai", template
-        return bb
-
     key = lambda teacher, **kw: GroundedSAM(**kw).cache_key(SimpleNamespace(concepts=CTX.concepts, teacher=teacher))
-    plain, photo = key(clip("{}")), key(clip("a photo of {}"))
+    plain, photo = key(_clip()), key(_clip(template="a photo of {}"))
     assert plain != photo
-    assert plain["segments"]["teacher"] == clip("{}").cache_key()  # unchanged for the default template
-    assert key(clip("{}"), top_k=None) == key(clip("a photo of {}"), top_k=None)  # no ranking, no teacher
+    assert plain["segments"]["teacher"] == _clip().cache_key()  # unchanged for the default template
+    assert photo["segments"]["teacher"] == {**_clip().cache_key(), "text": {"template": "a photo of {}"}}
+    assert key(_clip(), top_k=None) == key(_clip(template="a photo of {}"), top_k=None)  # no ranking, no teacher

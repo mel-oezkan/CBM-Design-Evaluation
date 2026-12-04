@@ -107,7 +107,8 @@ Kind-specific contracts:
   `class_concepts()` when concept labels are class-level, so unannotated eval domains inherit them.
   `cache_key()` must include every constructor arg that changes the data.
 - **Backbone**: frozen; set `dim` (and `patch_grid`, `has_text` where applicable).
-  `cache_key()` must identify the weights exactly. Patch and text embeddings must live in the
+  `cache_key()` must identify the weights exactly; an arg that changes only `encode_text` (a prompt
+  template) goes in `text_key()` instead, so image-feature caches keep their key. Patch and text embeddings must live in the
   same space as `encode_images`. A network built lazily (on first use) is built under
   `rng_preserved()`. Import optional heavy deps (`open_clip`, `transformers`) inside
   methods, not at module top level.

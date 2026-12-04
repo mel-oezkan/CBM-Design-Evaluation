@@ -31,7 +31,8 @@ class Backbone(ABC):
 
     def text_key(self) -> dict[str, Any]:
         """What changes ``encode_text`` beyond ``cache_key()`` (e.g. a prompt template); empty if nothing.
-        Caches built from text embeddings add it to their key; image-feature caches don't need it."""
+        Caches built from text embeddings add it to their key under its own entry (``"text"``), so its
+        names may repeat ``cache_key()``'s; image-feature caches don't need it."""
         return {}
 
     def transform(self) -> Callable | None:
