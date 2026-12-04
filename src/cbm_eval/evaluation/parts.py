@@ -37,7 +37,9 @@ class _PartEvaluator(Evaluator):
     needs_patches = True
     seg_size: int = 56
 
-    def __init__(self, split: str = "test", select: str = "argmax", batch_size: int = 64):
+    def __init__(
+        self, split: str = "test", select: str = "argmax", batch_size: int = 64
+    ):
         if select not in ("argmax", "present"):
             raise ValueError(f"select must be 'argmax' or 'present', got {select!r}")
         self.split, self.select, self.batch_size = split, select, batch_size
@@ -48,8 +50,13 @@ class _PartEvaluator(Evaluator):
         js = [idx[k] for k in ks]
         if not ks:
             return {}
-        segments = ctx.instance_source is not None and not ctx.instances(self.split).grid_aligned
-        geometry = "full" if segments else "input"  # segment regions cover the whole, uncropped image
+        segments = (
+            ctx.instance_source is not None
+            and not ctx.instances(self.split).grid_aligned
+        )
+        geometry = (
+            "full" if segments else "input"
+        )  # segment regions cover the whole, uncropped image
         parts = ctx.parts(self.split, geometry, self.seg_size)
         if parts is None:
             return {}
@@ -58,14 +65,18 @@ class _PartEvaluator(Evaluator):
         if scores is None:
             scores = cbm.image_concepts(*ctx.inputs(self.split))
         scores = scores[:, ks].float()
-        present = fs.concept_labels[:, js].bool() if fs.concept_labels is not None else None
+        present = (
+            fs.concept_labels[:, js].bool() if fs.concept_labels is not None else None
+        )
         if self.select == "present" and present is None:
             return {}
         return self.score(parts, js, scores, present, self._maps(cbm, ctx, ks))
 
     def score(self, parts, js, scores, present, maps) -> dict[str, float]: ...
 
-    def weights(self, members: torch.Tensor, scores: torch.Tensor, present: torch.Tensor | None) -> torch.Tensor:
+    def weights(
+        self, members: torch.Tensor, scores: torch.Tensor, present: torch.Tensor | None
+    ) -> torch.Tensor:
         """(B, G, K') bool: which concepts score each (image, group). ``members`` is (K', G)."""
         cand = members.T[None].expand(len(scores), -1, -1)  # (B, G, K')
         if self.select == "present":
@@ -83,22 +94,34 @@ class _PartEvaluator(Evaluator):
             for start in range(0, len(fs), self.batch_size):
                 sl = slice(start, start + self.batch_size)
                 with torch.no_grad():
-                    yield sl, layer.concept_logits(fs.patch_features[sl].float())[..., ks]
+                    yield (
+                        sl,
+                        layer.concept_logits(fs.patch_features[sl].float())[..., ks],
+                    )
             return
         inst = ctx.instances(self.split)
         if inst.regions is None and not inst.grid_aligned:
             return
         for start in range(0, len(inst), self.batch_size):
             sl = slice(start, start + self.batch_size)
-            c_hat = cbm.predict(inst.features[sl], bag=inst.bag[sl])[1][..., ks].float()  # (B, M, K')
-            lo = c_hat.masked_fill(~inst.mask[sl][..., None], math.inf).amin(1, keepdim=True)  # (B, 1, K')
+            c_hat = cbm.predict(inst.features[sl], bag=inst.bag[sl])[1][
+                ..., ks
+            ].float()  # (B, M, K')
+            lo = c_hat.masked_fill(~inst.mask[sl][..., None], math.inf).amin(
+                1, keepdim=True
+            )  # (B, 1, K')
             c_hat = torch.where(inst.mask[sl][..., None], c_hat, lo)
             if inst.grid_aligned:
                 yield sl, c_hat
                 continue
             # each patch takes the best score among the segments covering it (the image minimum if none)
-            cover = (inst.regions[sl] & inst.mask[sl][..., None])[..., None]  # (B, M, P, 1)
-            yield sl, torch.where(cover, c_hat[:, :, None], -math.inf).amax(1).maximum(lo)
+            cover = (inst.regions[sl] & inst.mask[sl][..., None])[
+                ..., None
+            ]  # (B, M, P, 1)
+            yield (
+                sl,
+                torch.where(cover, c_hat[:, :, None], -math.inf).amax(1).maximum(lo),
+            )
 
 
 def _grid(n_patches: int) -> int:
@@ -119,7 +142,9 @@ def _nan_to_inf(x: torch.Tensor) -> torch.Tensor:
     return x.masked_fill(x.isnan(), math.inf)
 
 
-def _group_means(values: torch.Tensor, valid: torch.Tensor, names: list[str], prefix: str) -> dict[str, float]:
+def _group_means(
+    values: torch.Tensor, valid: torch.Tensor, names: list[str], prefix: str
+) -> dict[str, float]:
     """Per-group mean of (N, G) values over valid entries; groups without any are left out."""
     out = {}
     for g, name in enumerate(names):
@@ -130,8 +155,13 @@ def _group_means(values: torch.Tensor, valid: torch.Tensor, names: list[str], pr
 
 @EVALUATION.register("keypoint_distance")
 class KeypointDistanceEvaluator(_PartEvaluator):
-    def __init__(self, split: str = "test", select: str = "argmax", threshold: float = 0.1,
-                 batch_size: int = 64):
+    def __init__(
+        self,
+        split: str = "test",
+        select: str = "argmax",
+        threshold: float = 0.1,
+        batch_size: int = 64,
+    ):
         super().__init__(split, select, batch_size)
         self.threshold = threshold
 
@@ -141,9 +171,13 @@ class KeypointDistanceEvaluator(_PartEvaluator):
         for sl, m in maps:
             peaks = _centers(_grid(m.shape[1]))[m.argmax(1)]  # (B, K', 2)
             pts = parts.points[sl]  # (B, Q, R, 2)
-            d = (peaks[:, None, None] - pts[:, :, :, None]).norm(dim=-1)  # (B, Q, R, K')
+            d = (peaks[:, None, None] - pts[:, :, :, None]).norm(
+                dim=-1
+            )  # (B, Q, R, K')
             d = _nan_to_inf(d).amin(2)  # nearest visible keypoint of the group
-            w = self.weights(members, scores[sl], None if present is None else present[sl])  # (B, Q, K')
+            w = self.weights(
+                members, scores[sl], None if present is None else present[sl]
+            )  # (B, Q, K')
             ok = w & d.isfinite()
             n = ok.sum(-1)
             dist.append((d.where(ok, 0).sum(-1) / n.clamp_min(1)))
@@ -156,17 +190,27 @@ class KeypointDistanceEvaluator(_PartEvaluator):
             return {}
         per_group = _group_means(dist, valid, parts.keypoint_groups, "dist")
         center_groups = _group_means(center, valid, parts.keypoint_groups, "center")
-        return {"dist": sum(per_group.values()) / len(per_group),
-                "dist_center": sum(center_groups.values()) / len(center_groups),
-                "pck": float((dist[valid] <= self.threshold).float().mean()),
-                "pck_center": float((center[valid] <= self.threshold).float().mean()),
-                "n_pairs": float(valid.sum()), **per_group}
+        return {
+            "dist": sum(per_group.values()) / len(per_group),
+            "dist_center": sum(center_groups.values()) / len(center_groups),
+            "pck": float((dist[valid] <= self.threshold).float().mean()),
+            "pck_center": float((center[valid] <= self.threshold).float().mean()),
+            "n_pairs": float(valid.sum()),
+            **per_group,
+        }
 
 
 @EVALUATION.register("part_iou")
 class PartIoUEvaluator(_PartEvaluator):
-    def __init__(self, split: str = "test", select: str = "argmax", hard: bool = True, keep_ratio: float = 0.5,
-                 seg_size: int = 56, batch_size: int = 64):
+    def __init__(
+        self,
+        split: str = "test",
+        select: str = "argmax",
+        hard: bool = True,
+        keep_ratio: float = 0.5,
+        seg_size: int = 56,
+        batch_size: int = 64,
+    ):
         super().__init__(split, select, batch_size)
         self.hard, self.keep_ratio, self.seg_size = hard, keep_ratio, seg_size
 
@@ -174,7 +218,9 @@ class PartIoUEvaluator(_PartEvaluator):
         """(B, P, K') maps -> (B, K', S, S) binary (hard) or [0, 1] (soft) masks."""
         g = _grid(m.shape[1])
         m = m.transpose(1, 2)  # (B, K', P)
-        if self.hard:  # keep the patches above the (1 - keep_ratio) quantile, as in ProtoCBM
+        if (
+            self.hard
+        ):  # keep the patches above the (1 - keep_ratio) quantile, as in ProtoCBM
             k = min(max(math.ceil((1 - self.keep_ratio) * m.shape[-1]), 1), m.shape[-1])
             m = (m > m.kthvalue(k, dim=-1, keepdim=True).values).float()
             mode = "nearest"
@@ -202,11 +248,20 @@ class PartIoUEvaluator(_PartEvaluator):
         for sl, m in maps:
             gt = parts.segs[sl].float()  # (B, G, S, S)
             has = gt.flatten(2).any(-1)  # (B, G)
-            w = self.weights(members, scores[sl], None if present is None else present[sl]) & has[..., None]
+            w = (
+                self.weights(
+                    members, scores[sl], None if present is None else present[sl]
+                )
+                & has[..., None]
+            )
             n = w.sum(-1)
-            iou.append(self._iou(self._masks(m), gt).where(w, 0).sum(-1) / n.clamp_min(1))
+            iou.append(
+                self._iou(self._masks(m), gt).where(w, 0).sum(-1) / n.clamp_min(1)
+            )
             if center_map is None:
-                c = -(_centers(_grid(m.shape[1])) - 0.5).norm(dim=-1)  # (P,) center prior
+                c = -(_centers(_grid(m.shape[1])) - 0.5).norm(
+                    dim=-1
+                )  # (P,) center prior
                 center_map = self._masks(c[None, :, None])  # (1, 1, S, S)
             center.append(self._iou(center_map.expand(len(gt), -1, -1, -1), gt)[..., 0])
             valid.append(n > 0)
@@ -215,5 +270,9 @@ class PartIoUEvaluator(_PartEvaluator):
         iou, center, valid = torch.cat(iou), torch.cat(center), torch.cat(valid)
         if not valid.any():
             return {}
-        return {"miou": float(iou[valid].mean()), "miou_center": float(center[valid].mean()),
-                "n_pairs": float(valid.sum()), **_group_means(iou, valid, parts.seg_groups, "iou")}
+        return {
+            "miou": float(iou[valid].mean()),
+            "miou_center": float(center[valid].mean()),
+            "n_pairs": float(valid.sum()),
+            **_group_means(iou, valid, parts.seg_groups, "iou"),
+        }

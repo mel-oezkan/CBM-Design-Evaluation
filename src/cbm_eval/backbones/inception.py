@@ -29,9 +29,26 @@ from .augment import KOH_BRIGHTNESS, KOH_RATIO, KOH_SATURATION, KOH_SCALE
 from .base import Backbone
 
 _IMAGENET = ((0.485, 0.456, 0.406), (0.229, 0.224, 0.225))
-_TRUNK = ("Conv2d_1a_3x3", "Conv2d_2a_3x3", "Conv2d_2b_3x3", "maxpool1", "Conv2d_3b_1x1", "Conv2d_4a_3x3",
-          "maxpool2", "Mixed_5b", "Mixed_5c", "Mixed_5d", "Mixed_6a", "Mixed_6b", "Mixed_6c", "Mixed_6d",
-          "Mixed_6e", "Mixed_7a", "Mixed_7b", "Mixed_7c")
+_TRUNK = (
+    "Conv2d_1a_3x3",
+    "Conv2d_2a_3x3",
+    "Conv2d_2b_3x3",
+    "maxpool1",
+    "Conv2d_3b_1x1",
+    "Conv2d_4a_3x3",
+    "maxpool2",
+    "Mixed_5b",
+    "Mixed_5c",
+    "Mixed_5d",
+    "Mixed_6a",
+    "Mixed_6b",
+    "Mixed_6c",
+    "Mixed_6d",
+    "Mixed_6e",
+    "Mixed_7a",
+    "Mixed_7b",
+    "Mixed_7c",
+)
 _AUX_AT = _TRUNK.index("Mixed_6e") + 1  # the auxiliary tap reads the trunk up to here
 
 
@@ -59,10 +76,17 @@ class InceptionEncoder(nn.Module):
         self.aux = InceptionAuxTap(net.AuxLogits) if aux else None
 
     def _input(self, x: torch.Tensor) -> torch.Tensor:
-        if self.transform_input:  # ImageNet-normalized -> the [-1, 1] range of the TF port
-            x = torch.cat([x[:, 0:1] * (0.229 / 0.5) + (0.485 - 0.5) / 0.5,
-                           x[:, 1:2] * (0.224 / 0.5) + (0.456 - 0.5) / 0.5,
-                           x[:, 2:3] * (0.225 / 0.5) + (0.406 - 0.5) / 0.5], 1)
+        if (
+            self.transform_input
+        ):  # ImageNet-normalized -> the [-1, 1] range of the TF port
+            x = torch.cat(
+                [
+                    x[:, 0:1] * (0.229 / 0.5) + (0.485 - 0.5) / 0.5,
+                    x[:, 1:2] * (0.224 / 0.5) + (0.456 - 0.5) / 0.5,
+                    x[:, 2:3] * (0.225 / 0.5) + (0.406 - 0.5) / 0.5,
+                ],
+                1,
+            )
         return x
 
     def patches(self, x: torch.Tensor) -> torch.Tensor:
@@ -91,13 +115,26 @@ class InceptionBackbone(Backbone):
     aux_dim = 768
     batch_augment = True
 
-    def __init__(self, weights: str | None = "IMAGENET1K_V1", image_size: int = 299,
-                 mean: list[float] | None = None, std: list[float] | None = None, eval_resize: bool = True):
+    def __init__(
+        self,
+        weights: str | None = "IMAGENET1K_V1",
+        image_size: int = 299,
+        mean: list[float] | None = None,
+        std: list[float] | None = None,
+        eval_resize: bool = True,
+    ):
         super().__init__()
         self.kw = {"weights": weights, "image_size": image_size}
         # Only non-default preprocessing enters the key, so features cached before these options stay valid.
-        self.kw |= {k: v for k, v, default in (("mean", mean, None), ("std", std, None),
-                                               ("eval_resize", eval_resize, True)) if v != default}
+        self.kw |= {
+            k: v
+            for k, v, default in (
+                ("mean", mean, None),
+                ("std", std, None),
+                ("eval_resize", eval_resize, True),
+            )
+            if v != default
+        }
         self.norm = T.Normalize(mean or _IMAGENET[0], std or _IMAGENET[1])
         self.eval_resize = eval_resize
         self.dim, self.patch_grid = 2048, (image_size - 299) // 32 + 8
@@ -113,14 +150,23 @@ class InceptionBackbone(Backbone):
 
     def train_transform(self):
         """Koh et al.'s augmentation (after Cui et al., 2018): color jitter, random resized crop, flip."""
-        return T.Compose([T.ColorJitter(brightness=KOH_BRIGHTNESS, saturation=KOH_SATURATION),
-                          T.RandomResizedCrop(self.kw["image_size"], scale=KOH_SCALE, ratio=KOH_RATIO),
-                          T.RandomHorizontalFlip(),
-                          T.ToTensor(), self.norm])
+        return T.Compose(
+            [
+                T.ColorJitter(brightness=KOH_BRIGHTNESS, saturation=KOH_SATURATION),
+                T.RandomResizedCrop(
+                    self.kw["image_size"], scale=KOH_SCALE, ratio=KOH_RATIO
+                ),
+                T.RandomHorizontalFlip(),
+                T.ToTensor(),
+                self.norm,
+            ]
+        )
 
     def augment_batch(self, images, g):
         """``train_transform`` as tensor operations on a decoded batch (see ``backbones.augment``)."""
-        return augment.batch_augment(images, self.kw["image_size"], self.norm.mean, self.norm.std, g)
+        return augment.batch_augment(
+            images, self.kw["image_size"], self.norm.mean, self.norm.std, g
+        )
 
     @property
     def frozen(self) -> InceptionEncoder:
@@ -130,9 +176,17 @@ class InceptionBackbone(Backbone):
             # built on first use, which may be inside a run: its layers initialize from the global RNG
             # before the weights load over them, which must not shift the run's random draws
             with rng_preserved():
-                net = torchvision.models.inception_v3(weights=self.kw["weights"], aux_logits=True,
-                                                      init_weights=self.kw["weights"] is None)
-            self._encoder = InceptionEncoder(net, aux=True).eval().requires_grad_(False).to(self.device)
+                net = torchvision.models.inception_v3(
+                    weights=self.kw["weights"],
+                    aux_logits=True,
+                    init_weights=self.kw["weights"] is None,
+                )
+            self._encoder = (
+                InceptionEncoder(net, aux=True)
+                .eval()
+                .requires_grad_(False)
+                .to(self.device)
+            )
         return self._encoder
 
     def encoder(self, aux: bool = False) -> nn.Module:

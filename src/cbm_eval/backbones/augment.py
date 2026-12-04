@@ -50,25 +50,38 @@ class PaddedImages:
         return len(self.sizes)
 
 
-def pad_images(images: list[torch.Tensor], device: torch.device | None = None) -> PaddedImages:
+def pad_images(
+    images: list[torch.Tensor], device: torch.device | None = None
+) -> PaddedImages:
     """uint8 images [(3, H_i, W_i)] -> ``PaddedImages`` of the largest height and width, on ``device``
     (default: the first image's)."""
     device = images[0].device if device is None else device
     sizes = torch.tensor([im.shape[1:] for im in images], dtype=torch.long)
-    pixels = torch.empty(len(images), 3, int(sizes[:, 0].max()), int(sizes[:, 1].max()), dtype=torch.uint8,
-                         device=device)
+    pixels = torch.empty(
+        len(images),
+        3,
+        int(sizes[:, 0].max()),
+        int(sizes[:, 1].max()),
+        dtype=torch.uint8,
+        device=device,
+    )
     for k, im in enumerate(images):
         h, w = im.shape[1:]
         pixels[k, :, :h, :w] = im.to(device)
         # roi_align samples up to half a pixel past a box's right / bottom edge: repeat the edge pixels
         # there, so a crop at the border reads the image's own edge (as clamping would), not padding
-        pixels[k, :, :h, w:] = pixels[k, :, :h, w - 1:w]
-        pixels[k, :, h:, :] = pixels[k, :, h - 1:h, :]
+        pixels[k, :, :h, w:] = pixels[k, :, :h, w - 1 : w]
+        pixels[k, :, h:, :] = pixels[k, :, h - 1 : h, :]
     return PaddedImages(pixels, sizes)
 
 
-def _crop_box(h: int, w: int, scale: tuple[float, float], ratio: tuple[float, float],
-              g: torch.Generator) -> tuple[int, int, int, int]:
+def _crop_box(
+    h: int,
+    w: int,
+    scale: tuple[float, float],
+    ratio: tuple[float, float],
+    g: torch.Generator,
+) -> tuple[int, int, int, int]:
     """(top, left, height, width) of a random crop, as ``RandomResizedCrop.get_params``."""
     area, log_ratio = h * w, (math.log(ratio[0]), math.log(ratio[1]))
     for _ in range(10):
@@ -93,14 +106,24 @@ def _brightness(x: torch.Tensor, f: torch.Tensor) -> torch.Tensor:
 
 
 def _saturation(x: torch.Tensor, f: torch.Tensor) -> torch.Tensor:
-    gray = (0.299 * x[:, 0:1] + 0.587 * x[:, 1:2] + 0.114 * x[:, 2:3])  # ITU-R 601-2 luma, as PIL's "L"
+    gray = (
+        0.299 * x[:, 0:1] + 0.587 * x[:, 1:2] + 0.114 * x[:, 2:3]
+    )  # ITU-R 601-2 luma, as PIL's "L"
     f = f[:, None, None, None]
     return (f * x + (1 - f) * gray).clamp(0, 1)
 
 
-def batch_augment(images: PaddedImages | list[torch.Tensor], size: int, mean, std, g: torch.Generator,
-                brightness: float = KOH_BRIGHTNESS, saturation: tuple[float, float] = KOH_SATURATION,
-                scale: tuple[float, float] = KOH_SCALE, ratio: tuple[float, float] = KOH_RATIO) -> torch.Tensor:
+def batch_augment(
+    images: PaddedImages | list[torch.Tensor],
+    size: int,
+    mean,
+    std,
+    g: torch.Generator,
+    brightness: float = KOH_BRIGHTNESS,
+    saturation: tuple[float, float] = KOH_SATURATION,
+    scale: tuple[float, float] = KOH_SCALE,
+    ratio: tuple[float, float] = KOH_RATIO,
+) -> torch.Tensor:
     """Decoded uint8 images (``PaddedImages``, or a list [(3, H_i, W_i)] padded here) -> (B, 3, size, size)
     normalized float inputs, on the images' device: ColorJitter(brightness, saturation),
     RandomResizedCrop(size, scale, ratio) and a horizontal flip, with every random draw taken from ``g``
@@ -111,15 +134,21 @@ def batch_augment(images: PaddedImages | list[torch.Tensor], size: int, mean, st
         images = pad_images(images)
     x, device, b = images.pixels.float(), images.pixels.device, len(images)
     boxes = torch.empty(b, 5)
-    for k, (h, w) in enumerate(images.sizes.tolist()):  # the crop boxes stay inside each image
+    for k, (h, w) in enumerate(
+        images.sizes.tolist()
+    ):  # the crop boxes stay inside each image
         top, left, ch, cw = _crop_box(h, w, scale, ratio, g)
-        boxes[k] = torch.tensor([k, left, top, left + cw, top + ch], dtype=torch.float32)
+        boxes[k] = torch.tensor(
+            [k, left, top, left + cw, top + ch], dtype=torch.float32
+        )
     flip = (torch.rand(b, generator=g) < 0.5).float()
     bf = torch.empty(b).uniform_(max(0.0, 1 - brightness), 1 + brightness, generator=g)
     sf = torch.empty(b).uniform_(*saturation, generator=g)
     first = (torch.rand(b, generator=g) < 0.5).float()  # brightness before saturation
     # one pinned, non-blocking copy: a copy from pageable memory would wait for the GPU to finish its queue
-    params = torch.cat([boxes, flip[:, None], bf[:, None], sf[:, None], first[:, None]], 1)  # (B, 9)
+    params = torch.cat(
+        [boxes, flip[:, None], bf[:, None], sf[:, None], first[:, None]], 1
+    )  # (B, 9)
     if device.type == "cuda":
         params = params.pin_memory()
     params = params.to(device, non_blocking=True)
@@ -127,7 +156,9 @@ def batch_augment(images: PaddedImages | list[torch.Tensor], size: int, mean, st
     first = (params[:, 8] > 0.5)[:, None, None, None]
     x = roi_align(x, boxes, output_size=size, aligned=True) / 255  # (B, 3, size, size)
     x = torch.where(flip[:, None, None, None], x.flip(-1), x)
-    x = torch.where(first, _saturation(_brightness(x, bf), sf), _brightness(_saturation(x, sf), bf))
+    x = torch.where(
+        first, _saturation(_brightness(x, bf), sf), _brightness(_saturation(x, sf), bf)
+    )
     mean = torch.as_tensor(mean, dtype=x.dtype, device=device)[None, :, None, None]
     std = torch.as_tensor(std, dtype=x.dtype, device=device)[None, :, None, None]
     return (x - mean) / std

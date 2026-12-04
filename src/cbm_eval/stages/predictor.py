@@ -22,8 +22,10 @@ class LinearHead(PredictorHead):
 
     def stats(self):
         w = self.linear.weight
-        return {"nonzero_frac": float((w.abs() > 1e-8).float().mean()),
-                "nonzero_per_class": float((w.abs() > 1e-8).float().sum(1).mean())}
+        return {
+            "nonzero_frac": float((w.abs() > 1e-8).float().mean()),
+            "nonzero_per_class": float((w.abs() > 1e-8).float().sum(1).mean()),
+        }
 
 
 class SparseHead(LinearHead):
@@ -49,7 +51,9 @@ class SparseHead(LinearHead):
 class ResidualHead(PredictorHead):
     """Interpretable linear head on concepts plus a linear residual on raw features."""
 
-    def __init__(self, rep_dim, num_classes, feat_dim, residual_lam: float, sequential: bool):
+    def __init__(
+        self, rep_dim, num_classes, feat_dim, residual_lam: float, sequential: bool
+    ):
         super().__init__()
         self.concept_head = nn.Linear(rep_dim, num_classes)
         self.residual = nn.Linear(feat_dim, num_classes)
@@ -61,8 +65,13 @@ class ResidualHead(PredictorHead):
         return self.concept_head(rep) + self.residual(x_norm)
 
     def phases(self):
-        if self.sequential:  # PCBM-h: fit the concept head, then the residual on what it misses
-            return [list(self.concept_head.parameters()), list(self.residual.parameters())]
+        if (
+            self.sequential
+        ):  # PCBM-h: fit the concept head, then the residual on what it misses
+            return [
+                list(self.concept_head.parameters()),
+                list(self.residual.parameters()),
+            ]
         return [list(self.parameters())]
 
     def penalty(self):
@@ -73,8 +82,10 @@ class ResidualHead(PredictorHead):
         return self.concept_head(rep)
 
     def stats(self):
-        return {"residual_norm": float(self.residual.weight.detach().norm()),
-                "concept_norm": float(self.concept_head.weight.detach().norm())}
+        return {
+            "residual_norm": float(self.residual.weight.detach().norm()),
+            "concept_norm": float(self.concept_head.weight.detach().norm()),
+        }
 
 
 @PREDICTOR.register("dense")
@@ -98,7 +109,9 @@ class Residual(Predictor):
         self.residual_lam, self.sequential = residual_lam, sequential
 
     def build(self, rep_dim, num_classes, feat_dim):
-        return ResidualHead(rep_dim, num_classes, feat_dim, self.residual_lam, self.sequential)
+        return ResidualHead(
+            rep_dim, num_classes, feat_dim, self.residual_lam, self.sequential
+        )
 
 
 class MILHead(PredictorHead):
@@ -111,13 +124,34 @@ class MILHead(PredictorHead):
     The image logit is ``sum_i alpha_iy g_iy``. (N, D) inputs are treated as bags of one.
     """
 
-    def __init__(self, rep_dim, num_classes, feat_dim, pooling: str, attn_dim: int, tau: float,
-                 area_gamma: float, area_min: float):
+    def __init__(
+        self,
+        rep_dim,
+        num_classes,
+        feat_dim,
+        pooling: str,
+        attn_dim: int,
+        tau: float,
+        area_gamma: float,
+        area_min: float,
+    ):
         super().__init__()
         self.cls = nn.Linear(rep_dim, num_classes)
-        self.pooling, self.tau, self.area_gamma, self.area_min = pooling, tau, area_gamma, area_min
-        self.attn = nn.Sequential(nn.Linear(feat_dim, attn_dim), nn.Tanh(), nn.Linear(attn_dim, num_classes)) \
-            if pooling == "attention" else None
+        self.pooling, self.tau, self.area_gamma, self.area_min = (
+            pooling,
+            tau,
+            area_gamma,
+            area_min,
+        )
+        self.attn = (
+            nn.Sequential(
+                nn.Linear(feat_dim, attn_dim),
+                nn.Tanh(),
+                nn.Linear(attn_dim, num_classes),
+            )
+            if pooling == "attention"
+            else None
+        )
 
     def _area_weights(self, bag, mask):
         if not self.area_gamma or bag is None or bag.area is None:
@@ -141,7 +175,11 @@ class MILHead(PredictorHead):
         """Pooling weights alpha (N, M, C), area weights eta (N, M) and evidence g (N, M, C)."""
         if rep.dim() == 2:
             rep, x_norm, bag = rep[:, None], x_norm[:, None], None
-        mask = bag.mask if bag is not None else torch.ones(rep.shape[:2], dtype=torch.bool, device=rep.device)
+        mask = (
+            bag.mask
+            if bag is not None
+            else torch.ones(rep.shape[:2], dtype=torch.bool, device=rep.device)
+        )
         eta = self._area_weights(bag, mask)
         g = eta[..., None] * self.cls(rep)
         return self._pool_weights(g, x_norm, mask), eta, g
@@ -158,20 +196,39 @@ class MILHead(PredictorHead):
 
     def stats(self):
         w = self.cls.weight.detach()
-        return {"concept_norm": float(w.norm()), "nonzero_frac": float((w.abs() > 1e-8).float().mean())}
+        return {
+            "concept_norm": float(w.norm()),
+            "nonzero_frac": float((w.abs() > 1e-8).float().mean()),
+        }
 
 
 @PREDICTOR.register("mil")
 class MIL(Predictor):
     supports_bags = True
 
-    def __init__(self, pooling: str = "attention", attn_dim: int = 128, tau: float = 1.0,
-                 area_gamma: float = 0.0, area_min: float = 0.01):
+    def __init__(
+        self,
+        pooling: str = "attention",
+        attn_dim: int = 128,
+        tau: float = 1.0,
+        area_gamma: float = 0.0,
+        area_min: float = 0.01,
+    ):
         if pooling not in ("attention", "mean", "max"):
-            raise ValueError(f"Unknown MIL pooling '{pooling}' (use attention, mean or max)")
+            raise ValueError(
+                f"Unknown MIL pooling '{pooling}' (use attention, mean or max)"
+            )
         self.pooling, self.attn_dim, self.tau = pooling, attn_dim, tau
         self.area_gamma, self.area_min = area_gamma, area_min
 
     def build(self, rep_dim, num_classes, feat_dim):
-        return MILHead(rep_dim, num_classes, feat_dim, self.pooling, self.attn_dim, self.tau,
-                       self.area_gamma, self.area_min)
+        return MILHead(
+            rep_dim,
+            num_classes,
+            feat_dim,
+            self.pooling,
+            self.attn_dim,
+            self.tau,
+            self.area_gamma,
+            self.area_min,
+        )
