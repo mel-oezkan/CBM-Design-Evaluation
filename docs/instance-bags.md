@@ -73,14 +73,22 @@ models only on first use, so building the pipeline stays cheap:
 @INSTANCES.register("grounded_sam")
 class GroundedSAM(SegmentSource):
     name = "grounded_sam"
-    needs_concepts = True        # runs after filtering; the concept set is part of the cache key
+    needs_concepts = (
+        True  # runs after filtering; the concept set is part of the cache key
+    )
 
-    def __init__(self, top_k: int | None = 10, boxes_per_concept: int = 2, detector: Any = None,
-                 sam: Any = None, **kw):
-        ...                      # model settings only; tests pass stub detector/SAM objects here
+    def __init__(
+        self,
+        top_k: int | None = 10,
+        boxes_per_concept: int = 2,
+        detector: Any = None,
+        sam: Any = None,
+        **kw,
+    ): ...  # model settings only; tests pass stub detector/SAM objects here
 
-    def propose(self, images, index, ctx):
-        ...                      # Grounding DINO + SAM are created here, on first use
+    def propose(
+        self, images, index, ctx
+    ): ...  # Grounding DINO + SAM are created here, on first use
 ```
 
 The sources that serve as controls came almost for free: `grounded_boxes` (the same boxes without
@@ -97,7 +105,7 @@ class SegmentCLIPAlignment(Alignment):
     def fit(self, concepts, ctx):
         text = F.normalize(ctx.encode_text(concepts.names).float(), dim=1)
 
-        def targets(split):                              # (N, M, K)
+        def targets(split):  # (N, M, K)
             inst = ctx.instances(split)
             sim = F.normalize(inst.teacher_features.float(), dim=-1) @ text.T
             return (sim / self.temperature).softmax(-1) * inst.mask[..., None]
@@ -117,12 +125,26 @@ which pools per-segment class evidence with attention and area weights. The head
 class MIL(Predictor):
     supports_bags = True
 
-    def __init__(self, pooling: str = "attention", attn_dim: int = 128, tau: float = 1.0,
-                 area_gamma: float = 0.0, area_min: float = 0.01): ...
+    def __init__(
+        self,
+        pooling: str = "attention",
+        attn_dim: int = 128,
+        tau: float = 1.0,
+        area_gamma: float = 0.0,
+        area_min: float = 0.01,
+    ): ...
 
     def build(self, rep_dim, num_classes, feat_dim):
-        return MILHead(rep_dim, num_classes, feat_dim, self.pooling, self.attn_dim, self.tau,
-                       self.area_gamma, self.area_min)
+        return MILHead(
+            rep_dim,
+            num_classes,
+            feat_dim,
+            self.pooling,
+            self.attn_dim,
+            self.tau,
+            self.area_gamma,
+            self.area_min,
+        )
 ```
 
 **Training**: the paper's loss is the existing `joint` training with a new concept loss,

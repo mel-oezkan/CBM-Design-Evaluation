@@ -25,7 +25,13 @@ from .base import Evaluator
 
 @EVALUATION.register("faithfulness")
 class FaithfulnessEvaluator(Evaluator):
-    def __init__(self, split: str = "test", n_images: int | None = 3000, steps: int = 10, mode: str = "zero"):
+    def __init__(
+        self,
+        split: str = "test",
+        n_images: int | None = 3000,
+        steps: int = 10,
+        mode: str = "zero",
+    ):
         if mode not in ("zero", "drop"):
             raise ValueError(f"Unknown faithfulness mode '{mode}' (use zero or drop)")
         self.split, self.n_images, self.steps, self.mode = split, n_images, steps, mode
@@ -45,7 +51,9 @@ class FaithfulnessEvaluator(Evaluator):
             _, rep = layer(x)
             x_norm = layer.normalize(x)
             pred = head(rep, x_norm, bag).argmax(1)
-            contrib = head.contributions(rep, x_norm, bag)[torch.arange(len(x)), :, pred]  # (N, M)
+            contrib = head.contributions(rep, x_norm, bag)[
+                torch.arange(len(x)), :, pred
+            ]  # (N, M)
         score = contrib.clamp_min(0)
         none_positive = (score * bag.mask).sum(1, keepdim=True) == 0
         score = torch.where(none_positive, contrib.abs(), score)
@@ -73,14 +81,23 @@ class FaithfulnessEvaluator(Evaluator):
         dauc_r, iauc_r = curves(random_rank)
         top1 = (prob(bag.mask & (rank < 1))[1] == pred).float().mean()
         top5 = (prob(bag.mask & (rank >= 5))[1] != pred).float().mean()
-        return {"dauc": dauc, "iauc": iauc, "dauc_random": dauc_r, "iauc_random": iauc_r,
-                "top1_insertion": float(top1), "top5_deletion": float(top5), "n_images": float(len(x))}
+        return {
+            "dauc": dauc,
+            "iauc": iauc,
+            "dauc_random": dauc_r,
+            "iauc_random": iauc_r,
+            "top1_insertion": float(top1),
+            "top5_deletion": float(top5),
+            "n_images": float(len(x)),
+        }
 
 
 def _ranks(score: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
     """Rank of each instance within its image (0 = most important); padding ranks last."""
     order = score.masked_fill(~mask, float("-inf")).argsort(1, descending=True)
-    return torch.empty_like(order).scatter_(1, order, torch.arange(score.shape[1]).expand_as(order))
+    return torch.empty_like(order).scatter_(
+        1, order, torch.arange(score.shape[1]).expand_as(order)
+    )
 
 
 def _auc(values: list[torch.Tensor]) -> float:

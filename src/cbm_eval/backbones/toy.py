@@ -30,19 +30,44 @@ class ToyBackbone(Backbone):
     auxiliary loss reaches the fine-tuned projection as Koh et al.'s reaches the Inception trunk."""
 
     has_text = True
-    trainable = True  # the projection can be fine-tuned, so tests cover ``finetune:`` offline
+    trainable = (
+        True  # the projection can be fine-tuned, so tests cover ``finetune:`` offline
+    )
 
-    def __init__(self, latent_dim: int = 64, dim: int = 128, grid: int = 4, seed: int = 0,
-                 aux_dim: int | None = None):
+    def __init__(
+        self,
+        latent_dim: int = 64,
+        dim: int = 128,
+        grid: int = 4,
+        seed: int = 0,
+        aux_dim: int | None = None,
+    ):
         super().__init__()
-        self.latent_dim, self.dim, self.patch_grid, self.seed, self.aux_dim = latent_dim, dim, grid, seed, aux_dim
+        self.latent_dim, self.dim, self.patch_grid, self.seed, self.aux_dim = (
+            latent_dim,
+            dim,
+            grid,
+            seed,
+            aux_dim,
+        )
         g = torch.Generator().manual_seed(seed)
         self.proj = torch.randn(latent_dim, dim, generator=g) / latent_dim**0.5
-        self.aux_proj = None if aux_dim is None else torch.randn(dim, aux_dim, generator=g) / dim**0.5
+        self.aux_proj = (
+            None
+            if aux_dim is None
+            else torch.randn(dim, aux_dim, generator=g) / dim**0.5
+        )
 
     def cache_key(self):
-        key = {"name": "toy", "latent_dim": self.latent_dim, "dim": self.dim, "seed": self.seed}
-        return key if self.aux_dim is None else key | {"aux_dim": self.aux_dim}  # older caches stay valid
+        key = {
+            "name": "toy",
+            "latent_dim": self.latent_dim,
+            "dim": self.dim,
+            "seed": self.seed,
+        }
+        return (
+            key if self.aux_dim is None else key | {"aux_dim": self.aux_dim}
+        )  # older caches stay valid
 
     def encode_patches(self, images: torch.Tensor) -> torch.Tensor:
         return images.float() @ self.proj
@@ -57,7 +82,9 @@ class ToyBackbone(Backbone):
 
     def encoder(self, aux: bool = False) -> nn.Module:
         if aux and self.aux_proj is None:
-            raise ValueError("ToyBackbone(aux_dim=None) has no auxiliary tap; set `backbone.aux_dim`")
+            raise ValueError(
+                "ToyBackbone(aux_dim=None) has no auxiliary tap; set `backbone.aux_dim`"
+            )
         return _ToyEncoder(self.proj, self.aux_proj if aux else None).to(self.device)
 
     def encode_text(self, texts: list[str]) -> torch.Tensor:

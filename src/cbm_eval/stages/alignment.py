@@ -30,7 +30,9 @@ class CLIPAlignment(Alignment):
         mean, std = train.mean(0), train.std(0).clamp_min(1e-6)
 
         def targets(split):
-            return ((concept_activations(concepts, ctx, split) ** self.power) - mean) / std
+            return (
+                (concept_activations(concepts, ctx, split) ** self.power) - mean
+            ) / std
 
         return AlignedConcepts(concepts, target_type="continuous", targets_fn=targets)
 
@@ -48,8 +50,12 @@ class WeightAlignment(Alignment):
         elif ctx.backbone.has_text:
             weight = ctx.encode_text(concepts.names, which="backbone")
         else:
-            raise RuntimeError("weights alignment needs concept vectors or a backbone with a text encoder")
-        return AlignedConcepts(concepts, target_type=None, init_weight=weight, frozen=self.frozen)
+            raise RuntimeError(
+                "weights alignment needs concept vectors or a backbone with a text encoder"
+            )
+        return AlignedConcepts(
+            concepts, target_type=None, init_weight=weight, frozen=self.frozen
+        )
 
 
 @ALIGNMENT.register("dino")
@@ -74,15 +80,21 @@ class HumanAlignment(Alignment):
         idx = match_names(concepts.names, ctx.dataset.concept_names)
         keep = [i for i, j in enumerate(idx) if j is not None]
         if not keep:
-            raise RuntimeError("human alignment: no concept matches the dataset's annotated concepts")
+            raise RuntimeError(
+                "human alignment: no concept matches the dataset's annotated concepts"
+            )
         if len(keep) < len(concepts):
-            warnings.warn(f"human alignment dropped {len(concepts) - len(keep)} unannotated concepts")
+            warnings.warn(
+                f"human alignment dropped {len(concepts) - len(keep)} unannotated concepts"
+            )
         cols = [idx[i] for i in keep]
 
         def targets(split):
             return ctx.split(split).concept_labels[:, cols]
 
-        return AlignedConcepts(concepts.subset(keep), target_type="binary", targets_fn=targets)
+        return AlignedConcepts(
+            concepts.subset(keep), target_type="binary", targets_fn=targets
+        )
 
 
 @ALIGNMENT.register("segment_clip")
@@ -96,14 +108,20 @@ class SegmentCLIPAlignment(Alignment):
 
     def __init__(self, targets: str = "softmax", temperature: float = 0.01):
         if targets not in ("softmax", "standardized", "cosine"):
-            raise ValueError(f"Unknown segment target '{targets}' (use softmax, standardized or cosine)")
+            raise ValueError(
+                f"Unknown segment target '{targets}' (use softmax, standardized or cosine)"
+            )
         self.kind, self.temperature = targets, temperature
 
     def fit(self, concepts, ctx):
         if ctx.instance_source is None:
-            raise RuntimeError("segment_clip alignment needs instance bags; set `instances:` in the config")
+            raise RuntimeError(
+                "segment_clip alignment needs instance bags; set `instances:` in the config"
+            )
         if concepts.vectors is not None:
-            raise RuntimeError("segment_clip alignment needs named concepts with text embeddings")
+            raise RuntimeError(
+                "segment_clip alignment needs named concepts with text embeddings"
+            )
         text = F.normalize(ctx.encode_text(concepts.names).float(), dim=1)
 
         def cosine(split):
@@ -111,8 +129,10 @@ class SegmentCLIPAlignment(Alignment):
             feats = inst.teacher_features
             if feats is None:
                 if ctx.teacher is not ctx.backbone:
-                    raise RuntimeError(f"`instances: {ctx.instance_source.name}` has no teacher features; "
-                                       "use a CLIP backbone or a segment source with `teacher:`")
+                    raise RuntimeError(
+                        f"`instances: {ctx.instance_source.name}` has no teacher features; "
+                        "use a CLIP backbone or a segment source with `teacher:`"
+                    )
                 feats = inst.features
             return F.normalize(feats.float(), dim=-1) @ text.T, inst.mask
 

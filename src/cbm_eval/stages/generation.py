@@ -36,7 +36,9 @@ class LogitScoreLayer(ConceptLayer):
         self.rep_dim, self.eps, self.raw = self.n_concepts, eps, raw
 
     def represent(self, c_hat, x):
-        return torch.logit(c_hat, eps=self.eps) if self.target_type == "binary" else c_hat
+        return (
+            torch.logit(c_hat, eps=self.eps) if self.target_type == "binary" else c_hat
+        )
 
     def from_logits(self, logits, x, intervene=None):
         if not self.raw or self.target_type != "binary":
@@ -76,7 +78,9 @@ class EmbeddingLayer(ConceptLayer):
 
     def represent(self, c_hat, x):
         p = c_hat if self.target_type == "binary" else torch.sigmoid(c_hat)
-        e = self.embed(self.normalize(x)).view(*x.shape[:-1], self.n_concepts, 2, self.emb_dim)
+        e = self.embed(self.normalize(x)).view(
+            *x.shape[:-1], self.n_concepts, 2, self.emb_dim
+        )
         mixed = p.unsqueeze(-1) * e[..., 0, :] + (1 - p).unsqueeze(-1) * e[..., 1, :]
         return mixed.flatten(-2)
 
@@ -87,12 +91,21 @@ class _LinearOptions(Generation):
     ``init_std`` (truncated-normal weights; None: PyTorch's default). Koh et al. (2020) use 0.5,
     raw features and 0.1."""
 
-    def __init__(self, dropout: float = 0.0, standardize: bool = True, init_std: float | None = None):
+    def __init__(
+        self,
+        dropout: float = 0.0,
+        standardize: bool = True,
+        init_std: float | None = None,
+    ):
         self.dropout, self.standardize, self.init_std = dropout, standardize, init_std
 
     @property
     def layer_kw(self) -> dict:
-        return {"dropout": self.dropout, "standardize": self.standardize, "init_std": self.init_std}
+        return {
+            "dropout": self.dropout,
+            "standardize": self.standardize,
+            "init_std": self.init_std,
+        }
 
 
 @GENERATION.register("scores")
