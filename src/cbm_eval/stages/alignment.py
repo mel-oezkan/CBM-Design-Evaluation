@@ -48,7 +48,7 @@ class WeightAlignment(Alignment):
         if concepts.vectors is not None:
             weight = concepts.vectors
         elif ctx.backbone.has_text:
-            weight = ctx.encode_text(concepts.names, which="backbone")
+            weight = ctx.encode_text(concepts.texts, which="backbone")
         else:
             raise RuntimeError(
                 "weights alignment needs concept vectors or a backbone with a text encoder"
@@ -127,7 +127,7 @@ class SegmentCLIPAlignment(Alignment):
             raise RuntimeError(
                 "segment_clip alignment needs named concepts with text embeddings"
             )
-        text = F.normalize(ctx.encode_text(concepts.names).float(), dim=1)
+        text = F.normalize(ctx.encode_text(concepts.texts).float(), dim=1)
 
         def cosine(split):
             inst = ctx.instances(split)
