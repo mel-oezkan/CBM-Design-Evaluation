@@ -224,8 +224,9 @@ def main(argv: list[str] | None = None) -> None:
     )
     cp = c.add_parser(
         "prune",
-        help="delete augmented views and patch features that no run used for some days "
-        "(clean features and LLM/VLM caches stay)",
+        help="delete augmented views and patch features that no run used for some days, "
+        "and stale .partial files of cut-off writes (clean features and LLM/VLM "
+        "caches stay)",
     )
     cp.add_argument(
         "--cache", default=DEFAULT_PATHS["cache"], help="cache directory (paths.cache)"

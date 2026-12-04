@@ -3,11 +3,17 @@
 ## Development setup
 
 ```bash
-uv sync                                          # core + pytest
+uv sync                                          # core + pytest, ruff, pre-commit
+uv run pre-commit install                        # once per clone: ruff format on every commit
 uv run pytest -q                                 # fully offline, ~5 s; must stay green and offline
 uv run --group docs properdocs serve             # live docs preview at http://127.0.0.1:8000
 uv run --group docs properdocs build --strict    # must build without warnings
 ```
+
+The pre-commit hook runs `ruff format` (line length 88, `[tool.ruff]` in `pyproject.toml`) on
+the Python files you stage. Keep `rev` in `.pre-commit-config.yaml` equal to the ruff version in
+`uv.lock`. The repo-wide format commit is listed in `.git-blame-ignore-revs`; run
+`git config blame.ignoreRevsFile .git-blame-ignore-revs` once so `git blame` skips it.
 
 The tests never touch the network or download weights, so they run anywhere. Please keep it that
 way: inject stub clients and models through constructor arguments instead (examples below).

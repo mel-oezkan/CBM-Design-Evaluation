@@ -1,0 +1,8 @@
+# Formats staged Python files with ruff before each commit. Enable once per clone:
+#   uv sync && uv run pre-commit install
+# Keep `rev` equal to the ruff version in uv.lock, so the hook and `uv run ruff format` agree.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.16.10
+    hooks:
+      - id: ruff-format
