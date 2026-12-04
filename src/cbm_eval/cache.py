@@ -45,8 +45,12 @@ def _last_used(marker: Path) -> datetime | None:
         return None
 
 
-def prune(cache_dir: str | Path, unused_days: float = DEFAULT_UNUSED_DAYS, now: datetime | None = None,
-          dry_run: bool = False) -> list[Path]:
+def prune(
+    cache_dir: str | Path,
+    unused_days: float = DEFAULT_UNUSED_DAYS,
+    now: datetime | None = None,
+    dry_run: bool = False,
+) -> list[Path]:
     """Delete the marked cache files under ``cache_dir/features`` not used for ``unused_days``; return them.
 
     A views file without a marker (written before markers existed) gets one now, so it goes after
@@ -64,7 +68,9 @@ def prune(cache_dir: str | Path, unused_days: float = DEFAULT_UNUSED_DAYS, now: 
                 marker.unlink(missing_ok=True)
             continue
         last = _last_used(marker)
-        if last is None:  # unreadable: start counting now rather than delete what may be in use
+        if (
+            last is None
+        ):  # unreadable: start counting now rather than delete what may be in use
             if not dry_run:
                 mark_used(data, now)
             continue
@@ -78,5 +84,10 @@ def prune(cache_dir: str | Path, unused_days: float = DEFAULT_UNUSED_DAYS, now: 
             if not _marker(data).exists():
                 mark_used(data, now)
     for data in removed:
-        log.info("%s %s (unused for %g days)", "would delete" if dry_run else "deleted", data, unused_days)
+        log.info(
+            "%s %s (unused for %g days)",
+            "would delete" if dry_run else "deleted",
+            data,
+            unused_days,
+        )
     return removed

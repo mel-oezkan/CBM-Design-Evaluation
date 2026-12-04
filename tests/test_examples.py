@@ -14,5 +14,7 @@ def test_examples_exist():
 
 @pytest.mark.parametrize("script", EXAMPLES, ids=lambda p: p.name)
 def test_example_runs(script, tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)  # caches, run folders and results files land in tmp_path
+    monkeypatch.chdir(
+        tmp_path
+    )  # caches, run folders and results files land in tmp_path
     runpy.run_path(str(script), run_name="__main__")

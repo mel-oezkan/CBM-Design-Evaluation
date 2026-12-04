@@ -47,7 +47,9 @@ class LocalizationEvaluator(Evaluator):
         for start in range(0, len(fs), self.batch_size):
             sl = slice(start, start + self.batch_size)
             with torch.no_grad():
-                maps = layer.concept_logits(fs.patch_features[sl].float())[..., ks]  # (B, P, K')
+                maps = layer.concept_logits(fs.patch_features[sl].float())[
+                    ..., ks
+                ]  # (B, P, K')
             masks = fs.part_masks[sl][:, js, :].transpose(1, 2).float()  # (B, P, K')
             valid = masks.sum(1) > 0  # (B, K')
             if not valid.any():
@@ -63,8 +65,13 @@ class LocalizationEvaluator(Evaluator):
             n += int(valid.sum())
         if n == 0:
             return {}
-        return {"pointing_game": hits / n, "locality": mass / n, "locality_chance": chance / n,
-                "n_pairs": float(n), "n_concepts_scored": float(len(pairs))}
+        return {
+            "pointing_game": hits / n,
+            "locality": mass / n,
+            "locality_chance": chance / n,
+            "n_pairs": float(n),
+            "n_concepts_scored": float(len(pairs)),
+        }
 
     def _instances(self, cbm, ctx, fs, ks, js):
         inst = ctx.instances(self.split)
@@ -75,14 +82,22 @@ class LocalizationEvaluator(Evaluator):
         if inst.grid_aligned:  # instance i is patch i
             covers = parts.transpose(1, 2)  # (N, M=P, K')
         else:  # (N, M, P) x (N, K', P) -> does instance m overlap part k
-            covers = torch.einsum("nmp,nkp->nmk", inst.regions.float(), parts.float()) > 0
+            covers = (
+                torch.einsum("nmp,nkp->nmk", inst.regions.float(), parts.float()) > 0
+            )
         covers = covers & inst.mask[..., None]
         valid = parts.any(-1)  # (N, K') part annotated as present
         if not valid.any():
             return {}
-        top = c_hat.masked_fill(~inst.mask[..., None], float("-inf")).argmax(1, keepdim=True)
+        top = c_hat.masked_fill(~inst.mask[..., None], float("-inf")).argmax(
+            1, keepdim=True
+        )
         hit = covers.gather(1, top).squeeze(1).float()
         chance = covers.float().sum(1) / inst.mask.sum(1, keepdim=True).clamp_min(1)
         n = int(valid.sum())
-        return {"pointing_game": float(hit[valid].sum()) / n, "pointing_chance": float(chance[valid].sum()) / n,
-                "n_pairs": float(n), "n_concepts_scored": float(len(ks))}
+        return {
+            "pointing_game": float(hit[valid].sum()) / n,
+            "pointing_chance": float(chance[valid].sum()) / n,
+            "n_pairs": float(n),
+            "n_concepts_scored": float(len(ks)),
+        }

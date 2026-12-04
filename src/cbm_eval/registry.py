@@ -27,7 +27,9 @@ class Registry(Generic[T]):
 
     def get(self, name: str) -> Callable[..., T]:
         if name not in self._items:
-            raise KeyError(f"Unknown {self.kind} '{name}'. Available: {sorted(self._items)}")
+            raise KeyError(
+                f"Unknown {self.kind} '{name}'. Available: {sorted(self._items)}"
+            )
         return self._items[name]
 
     def build(self, spec: dict[str, Any] | str, **extra: Any) -> T:
@@ -58,8 +60,18 @@ INSTANCES: Registry = Registry("instances")
 
 ALL = {
     r.kind: r
-    for r in (DATASETS, BACKBONES, INSTANCES, DISCOVERY, FILTERING, GENERATION, ALIGNMENT, PREDICTOR, TRAINING,
-              EVALUATION)
+    for r in (
+        DATASETS,
+        BACKBONES,
+        INSTANCES,
+        DISCOVERY,
+        FILTERING,
+        GENERATION,
+        ALIGNMENT,
+        PREDICTOR,
+        TRAINING,
+        EVALUATION,
+    )
 }
 
 

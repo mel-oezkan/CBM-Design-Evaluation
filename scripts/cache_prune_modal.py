@@ -23,10 +23,19 @@ UNUSED_DAYS = 5
 
 app = modal.App("cbm-cache-prune")
 vol = modal.Volume.from_name("cbm-koh2020")
-image = modal.Image.debian_slim(python_version="3.12").add_local_python_source("cbm_eval")
+image = modal.Image.debian_slim(python_version="3.12").add_local_python_source(
+    "cbm_eval"
+)
 
 
-@app.function(image=image, volumes={VOL: vol}, cpu=0.25, memory=256, timeout=600, schedule=modal.Period(days=1))
+@app.function(
+    image=image,
+    volumes={VOL: vol},
+    cpu=0.25,
+    memory=256,
+    timeout=600,
+    schedule=modal.Period(days=1),
+)
 def prune(dry_run: bool = False) -> list[str]:
     from cbm_eval.cache import prune as prune_cache
 

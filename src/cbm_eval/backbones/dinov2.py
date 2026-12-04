@@ -9,7 +9,12 @@ from ..registry import BACKBONES
 from .base import Backbone
 
 _IMAGENET = ((0.485, 0.456, 0.406), (0.229, 0.224, 0.225))
-_DIMS = {"dinov2_vits14": 384, "dinov2_vitb14": 768, "dinov2_vitl14": 1024, "dinov2_vitg14": 1536}
+_DIMS = {
+    "dinov2_vits14": 384,
+    "dinov2_vitb14": 768,
+    "dinov2_vitl14": 1024,
+    "dinov2_vitg14": 1536,
+}
 
 
 @BACKBONES.register("dinov2")
@@ -22,10 +27,20 @@ class DINOv2Backbone(Backbone):
         self.patch_grid = image_size // 14
 
     def cache_key(self):
-        return {"name": "dinov2", "model": self.model_name, "image_size": self.image_size}
+        return {
+            "name": "dinov2",
+            "model": self.model_name,
+            "image_size": self.image_size,
+        }
 
     def transform(self):
-        return T.Compose([T.Resize((self.image_size, self.image_size)), T.ToTensor(), T.Normalize(*_IMAGENET)])
+        return T.Compose(
+            [
+                T.Resize((self.image_size, self.image_size)),
+                T.ToTensor(),
+                T.Normalize(*_IMAGENET),
+            ]
+        )
 
     def to(self, device):
         self.model.to(device)

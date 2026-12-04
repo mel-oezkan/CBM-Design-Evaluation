@@ -28,15 +28,27 @@ SECTIONS = [
     ("generation", "Generation", "`stages.generation:`"),
     ("predictor", "Predictor", "`stages.predictor:`"),
     ("training", "Training", "`stages.training:`"),
-    ("evaluation", "Evaluation", "`evaluation:` (a list; metrics are prefixed with the name)"),
-    ("concept scorer", "Concept scorers", "`scorer:` inside the `dino` alignment / filter"),
+    (
+        "evaluation",
+        "Evaluation",
+        "`evaluation:` (a list; metrics are prefixed with the name)",
+    ),
+    (
+        "concept scorer",
+        "Concept scorers",
+        "`scorer:` inside the `dino` alignment / filter",
+    ),
 ]
 
 
 def _kwargs(obj) -> list[inspect.Parameter]:
     """Constructor kwargs, following ``**kw`` forwarding up the MRO (``Joint``, ``SAMGrid``)."""
     if not inspect.isclass(obj):
-        return [p for p in inspect.signature(obj).parameters.values() if p.kind is not p.VAR_KEYWORD]
+        return [
+            p
+            for p in inspect.signature(obj).parameters.values()
+            if p.kind is not p.VAR_KEYWORD
+        ]
     seen: dict[str, inspect.Parameter] = {}
     for cls in obj.__mro__:
         init = cls.__dict__.get("__init__")
@@ -56,8 +68,13 @@ def _interface(items: list) -> str | None:
     classes = [o for o in items if inspect.isclass(o)]
     if not classes:
         return None
-    shared = [b for b in classes[0].__mro__[1:] if inspect.isabstract(b) and not b.__name__.startswith("_")
-              and all(issubclass(c, b) for c in classes)]  # a private helper base is not the interface
+    shared = [
+        b
+        for b in classes[0].__mro__[1:]
+        if inspect.isabstract(b)
+        and not b.__name__.startswith("_")
+        and all(issubclass(c, b) for c in classes)
+    ]  # a private helper base is not the interface
     if not shared:
         return None
     base = shared[0]
@@ -69,9 +86,16 @@ def _interface(items: list) -> str | None:
             continue
         sig = inspect.signature(attr)
         args = ", ".join(p for p in list(sig.parameters)[1:])
-        ret = f" -> {sig.return_annotation}" if sig.return_annotation is not sig.empty else ""
+        ret = (
+            f" -> {sig.return_annotation}"
+            if sig.return_annotation is not sig.empty
+            else ""
+        )
         methods.append(f"`{name}({args}){ret}`")
-    return f"Base class [`{base.__qualname__}`][{base.__module__}.{base.__qualname__}]: " + ", ".join(methods)
+    return (
+        f"Base class [`{base.__qualname__}`][{base.__module__}.{base.__qualname__}]: "
+        + ", ".join(methods)
+    )
 
 
 def _source(obj) -> str:
@@ -86,12 +110,16 @@ def _cell(text: str) -> str:
 
 def _component(name: str, obj) -> list[str]:
     out = [f"### `{name}`", "", _source(obj), ""]
-    out += [inspect.cleandoc(obj.__doc__), ""] if obj.__doc__ else ["*No docstring.*", ""]
+    out += (
+        [inspect.cleandoc(obj.__doc__), ""] if obj.__doc__ else ["*No docstring.*", ""]
+    )
     params = _kwargs(obj)
     if params:
         out += ["| kwarg | default | type |", "|---|---|---|"]
         for p in params:
-            default = "*required*" if p.default is p.empty else f"`{_cell(repr(p.default))}`"
+            default = (
+                "*required*" if p.default is p.empty else f"`{_cell(repr(p.default))}`"
+            )
             ann = "" if p.annotation is p.empty else f"`{_cell(str(p.annotation))}`"
             out.append(f"| `{p.name}` | {default} | {ann} |")
         out.append("")

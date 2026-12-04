@@ -18,7 +18,9 @@ def varying_factors(df: pd.DataFrame, candidates: list[str] | None = None) -> li
     return [c for c in cols if c in df and df[c].nunique() > 1]
 
 
-def aggregate(df: pd.DataFrame, metrics: list[str], by: list[str] | None = None) -> pd.DataFrame:
+def aggregate(
+    df: pd.DataFrame, metrics: list[str], by: list[str] | None = None
+) -> pd.DataFrame:
     """Mean, std and seed count of each metric per configuration."""
     by = by or ["run_id"] + varying_factors(df)
     agg = df.groupby(by, dropna=False)[metrics].agg(["mean", "std", "count"])
@@ -26,8 +28,13 @@ def aggregate(df: pd.DataFrame, metrics: list[str], by: list[str] | None = None)
     return agg.reset_index()
 
 
-def effects(df: pd.DataFrame, metric: str, factors: list[str] | None = None,
-            reference: dict[str, str] | None = None, group: str | None = None) -> pd.DataFrame:
+def effects(
+    df: pd.DataFrame,
+    metric: str,
+    factors: list[str] | None = None,
+    reference: dict[str, str] | None = None,
+    group: str | None = None,
+) -> pd.DataFrame:
     """Additive effects model ``metric ~ factor_1 + ... + factor_n`` with treatment coding.
 
     Each coefficient is the change in the metric from switching one factor from its reference
@@ -36,7 +43,11 @@ def effects(df: pd.DataFrame, metric: str, factors: list[str] | None = None,
     mixed model via statsmodels instead, so effects generalize across that grouping.
     """
     factors = varying_factors(df, factors or DEFAULT_FACTORS)
-    data = df[[metric] + factors + ([group] if group else [])].dropna(subset=[metric]).copy()
+    data = (
+        df[[metric] + factors + ([group] if group else [])]
+        .dropna(subset=[metric])
+        .copy()
+    )
     reference = dict(reference or {})
     for f in factors:
         reference.setdefault(f, data[f].value_counts().idxmax())
@@ -56,7 +67,10 @@ def effects(df: pd.DataFrame, metric: str, factors: list[str] | None = None,
     se = np.sqrt(np.clip(np.diag(np.linalg.pinv(X.T @ X)) * sigma2, 0, None))
     out = pd.DataFrame({"term": names, "coef": beta, "se": se})
     out["t"] = out["coef"] / out["se"].replace(0, np.nan)
-    out["ci_low"], out["ci_high"] = out["coef"] - 1.96 * out["se"], out["coef"] + 1.96 * out["se"]
+    out["ci_low"], out["ci_high"] = (
+        out["coef"] - 1.96 * out["se"],
+        out["coef"] + 1.96 * out["se"],
+    )
     out.attrs.update(reference=reference, n=len(y), dof=dof, metric=metric)
     return out
 
@@ -67,15 +81,26 @@ def _mixed_effects(data, metric, factors, reference, group) -> pd.DataFrame:
     rename = {c: c.replace(".", "_") for c in [metric, group] + factors}
     data = data.rename(columns=rename)
     terms = [f"C({rename[f]}, Treatment(reference={reference[f]!r}))" for f in factors]
-    model = smf.mixedlm(f"{rename[metric]} ~ " + " + ".join(terms), data, groups=data[rename[group]]).fit()
+    model = smf.mixedlm(
+        f"{rename[metric]} ~ " + " + ".join(terms), data, groups=data[rename[group]]
+    ).fit()
     ci = model.conf_int()
-    out = pd.DataFrame({"term": model.params.index, "coef": model.params.values, "se": model.bse.values,
-                        "ci_low": ci[0].values, "ci_high": ci[1].values})
+    out = pd.DataFrame(
+        {
+            "term": model.params.index,
+            "coef": model.params.values,
+            "se": model.bse.values,
+            "ci_low": ci[0].values,
+            "ci_high": ci[1].values,
+        }
+    )
     out.attrs.update(reference=reference, n=len(data), metric=metric, group=group)
     return out
 
 
-def pareto_frontier(df: pd.DataFrame, x: str, y: str, maximize: tuple[bool, bool] = (True, True)) -> pd.DataFrame:
+def pareto_frontier(
+    df: pd.DataFrame, x: str, y: str, maximize: tuple[bool, bool] = (True, True)
+) -> pd.DataFrame:
     """Rows not dominated on (x, y); e.g. accuracy vs. interpretability, WGA vs. leakage."""
     sx, sy = (1 if maximize[0] else -1), (1 if maximize[1] else -1)
     pts = df[[x, y]].to_numpy(float) * np.array([sx, sy])
@@ -94,22 +119,39 @@ def _logit(p: np.ndarray, eps: float = 1e-4) -> np.ndarray:
     return np.log(p / (1 - p))
 
 
-def fit_robustness_baseline(df: pd.DataFrame, id_col: str, ood_col: str) -> tuple[float, float]:
+def fit_robustness_baseline(
+    df: pd.DataFrame, id_col: str, ood_col: str
+) -> tuple[float, float]:
     """Logit-linear fit of OOD on ID accuracy over baseline runs; returns (slope, intercept)."""
-    slope, intercept = np.polyfit(_logit(df[id_col].to_numpy(float)), _logit(df[ood_col].to_numpy(float)), 1)
+    slope, intercept = np.polyfit(
+        _logit(df[id_col].to_numpy(float)), _logit(df[ood_col].to_numpy(float)), 1
+    )
     return float(slope), float(intercept)
 
 
-def add_effective_robustness(df: pd.DataFrame, id_col: str, ood_col: str, slope: float, intercept: float,
-                             out_col: str = "effective_robustness") -> pd.DataFrame:
-    expected = 1 / (1 + np.exp(-(slope * _logit(df[id_col].to_numpy(float)) + intercept)))
+def add_effective_robustness(
+    df: pd.DataFrame,
+    id_col: str,
+    ood_col: str,
+    slope: float,
+    intercept: float,
+    out_col: str = "effective_robustness",
+) -> pd.DataFrame:
+    expected = 1 / (
+        1 + np.exp(-(slope * _logit(df[id_col].to_numpy(float)) + intercept))
+    )
     return df.assign(**{out_col: df[ood_col].to_numpy(float) - expected})
 
 
 def summarize_effects(table: pd.DataFrame, digits: int = 4) -> str:
-    lines = [f"{table.attrs.get('metric', '')}  (n={table.attrs.get('n')}, reference levels: "
-             f"{ {k.removeprefix('factor.'): v for k, v in table.attrs.get('reference', {}).items()} })"]
+    lines = [
+        f"{table.attrs.get('metric', '')}  (n={table.attrs.get('n')}, reference levels: "
+        f"{ {k.removeprefix('factor.'): v for k, v in table.attrs.get('reference', {}).items()} })"
+    ]
     for r in table.itertuples():
-        lines.append(f"  {r.term:<60} {r.coef:+.{digits}f}  [{r.ci_low:+.{digits}f}, {r.ci_high:+.{digits}f}]"
-                     if not math.isnan(r.se) else f"  {r.term:<60} {r.coef:+.{digits}f}")
+        lines.append(
+            f"  {r.term:<60} {r.coef:+.{digits}f}  [{r.ci_low:+.{digits}f}, {r.ci_high:+.{digits}f}]"
+            if not math.isnan(r.se)
+            else f"  {r.term:<60} {r.coef:+.{digits}f}"
+        )
     return "\n".join(lines)
