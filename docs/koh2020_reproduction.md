@@ -135,15 +135,20 @@ uv run cbm-eval analyze --results results/cub_koh2020_frozen.jsonl --metric conc
 unpacks CUB on the worker and expects the authors' split on the Modal volume `cbm-koh2020` under
 `data/CUB_processed`, plus a Modal secret named `wandb` (every run streams its epoch history and metrics to W&B). Install
 the client with `uv sync --extra modal` and authenticate once with `uv run modal setup`.
+Augmented views on the volume that no run used for 5 days are deleted (see
+[Data](data.md)); a later launch extracts them again.
 
 ```bash
-uv run modal run scripts/koh2020_modal.py::frozen             # frozen arm: anchors and ablations
+uv run modal run --detach scripts/koh2020_modal.py::frozen    # frozen arm: anchors and ablations
+uv run modal run --detach scripts/koh2020_modal.py::anchors   # fine-tuned arm, all seeds
 uv run modal run scripts/koh2020_modal.py::fetch --arm frozen # -> results/cub_koh2020_frozen.jsonl
-uv run modal run scripts/koh2020_modal.py::anchors            # fine-tuned arm, all seeds
 ```
 
-`frozen` first extracts every distinct feature set on a GPU container, then trains each
-`(config, seed)` on its own CPU container, skipping runs that already have results.
+`frozen` spawns a driver on Modal. The driver first extracts every distinct feature set on a GPU
+container, then trains each `(config, seed)` on its own CPU container, skipping runs that already
+have results and runs whose feature set failed. `frozen` and `anchors` return at once; without
+`--detach` the app stops with them and cancels the spawned work. Follow the runs with
+`uv run modal app logs -f <app id>` (`modal run` prints the app ID).
 
 ## Ablations
 

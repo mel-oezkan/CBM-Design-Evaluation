@@ -3,7 +3,9 @@
 
 Thin glue only: unpack CUB next to the authors' split and call the pipeline exactly as locally, with
 live W&B tracking (each run streams its epoch history and ends with its metrics as the W&B summary).
-Caches, runs (with ``history.jsonl``) and results live on the Volume ``cbm-koh2020``.
+Caches, runs (with ``history.jsonl``) and results live on the Volume ``cbm-koh2020``. Before ``frozen``
+and ``anchors`` spawn work, they delete augmented views and patch features that no run used for
+``PRUNE_UNUSED_DAYS`` days (``cbm_eval.cache.prune``; ``scripts/cache_prune_modal.py`` also does it daily).
 
 - ``frozen``: the frozen-backbone arm (anchors and ablations). First one GPU container per distinct
   feature set extracts the clean and augmented-view features into the cache, then every
@@ -11,8 +13,11 @@ Caches, runs (with ``history.jsonl``) and results live on the Volume ``cbm-koh20
   appends to one volume file can lose rows). Runs whose results file exists are skipped.
 - ``anchors``: the fine-tuned reproduction, one GPU container per (anchor, seed) in parallel.
 
-    uv run modal run scripts/koh2020_modal.py::frozen [--only-anchors] [--seeds 1,2,3]
-    uv run modal run scripts/koh2020_modal.py::anchors [--anchors cub_koh2020 --seeds 1 --overrides 'k=v ...']
+    uv run modal run --detach scripts/koh2020_modal.py::frozen [--only-anchors] [--seeds 1,2,3]
+    uv run modal run --detach scripts/koh2020_modal.py::anchors [--anchors cub_koh2020 --seeds 1 --overrides 'k=v ...']
+
+Both entrypoints spawn their work and return at once: without ``--detach`` the app stops with them
+and cancels the spawned calls.
     uv run modal run scripts/koh2020_modal.py::fetch --arm frozen     # merged -> results/cub_koh2020_frozen.jsonl
     uv run cbm-eval analyze --results results/cub_koh2020_frozen.jsonl --metric concepts.test.concept_error
 """
@@ -42,6 +47,7 @@ FROZEN = (
 )
 FINETUNE_GPU = "A100-40GB"
 FEATURE_GPU = "A100-40GB"  # feature extraction is bound by JPEG decoding on its 16 CPUs
+PRUNE_UNUSED_DAYS = 5
 
 app = modal.App("cbm-koh2020-modular")
 vol = modal.Volume.from_name("cbm-koh2020", create_if_missing=True)
@@ -114,6 +120,17 @@ def _summary(rows: list[dict]) -> list[dict]:
     ]
 
 
+@app.function(image=image, volumes={VOL: vol}, cpu=1, memory=1024, timeout=600)
+def prune_cache() -> list[str]:
+    """Delete stale large caches once, before a launch spawns work: a prune inside each worker could
+    delete a file that another worker has rewritten but not yet committed."""
+    from cbm_eval.cache import prune
+
+    removed = prune(Path(VOL, "cache"), PRUNE_UNUSED_DAYS)
+    vol.commit()
+    return [str(p) for p in removed]
+
+
 @app.function(
     image=image,
     volumes={VOL: vol},
@@ -176,22 +193,41 @@ def _frozen_configs(only_anchors: bool, seeds: list[int]) -> list[dict]:
     return [c.to_dict() for c in unique.values()]
 
 
-def _feature_groups(cfgs: list[dict]) -> list[dict]:
-    """One config per distinct (dataset, backbone, augmented views) set: what ``frozen_features`` warms."""
+def _feature_key(d: dict) -> str:
+    """The (dataset, backbone, augmented views) set a config reads from the feature cache."""
     import hashlib
 
+    aug = d["stages"]["training"].get("augment")
+    key = json.dumps(
+        [
+            d["dataset"],
+            d["backbone"],
+            aug and {k: aug.get(k) for k in ("views", "seed")},
+        ],
+        sort_keys=True,
+    )
+    return hashlib.sha1(key.encode()).hexdigest()
+
+
+def _reads_val_views(d: dict) -> bool:
+    """Whether a config's training reads augmented views of the validation images (it trains on them)."""
+    from cbm_eval.config import ExperimentConfig
+    from cbm_eval.pipeline import PipelineBuilder
+
+    training = PipelineBuilder(
+        ExperimentConfig.from_dict(d)
+    ).training  # cheap: components load lazily
+    return training.augment is not None and training._val_views
+
+
+def _feature_groups(cfgs: list[dict]) -> list[dict]:
+    """One config per distinct feature set: what ``frozen_features`` warms. Each group's config reads
+    the val views if any run of the group does, so no run extracts them on its CPU container."""
     groups = {}
     for d in cfgs:
-        aug = d["stages"]["training"].get("augment")
-        key = json.dumps(
-            [
-                d["dataset"],
-                d["backbone"],
-                aug and {k: aug.get(k) for k in ("views", "seed")},
-            ],
-            sort_keys=True,
-        )
-        groups.setdefault(hashlib.sha1(key.encode()).hexdigest(), d)
+        k = _feature_key(d)
+        if k not in groups or (_reads_val_views(d) and not _reads_val_views(groups[k])):
+            groups[k] = d
     return list(groups.values())
 
 
@@ -260,6 +296,29 @@ def frozen_run(cfg: dict) -> list[dict]:
     return _summary(_rows(results))
 
 
+@app.function(image=image, volumes={VOL: vol}, cpu=1, memory=2048, timeout=24 * 3600)
+def frozen_driver(cfgs: list[dict], groups: list[dict]) -> list[dict]:
+    """Warm every feature set on GPU, then train each (config, seed) on its own CPU container.
+    Runs whose feature set failed are skipped: on a CPU container they would extract ~400k images."""
+    failed = set()
+    for g, out in zip(groups, frozen_features.map(groups, return_exceptions=True)):
+        if isinstance(out, BaseException):
+            failed.add(_feature_key(g))
+            print(f"features FAILED for {g['name']}: {out!r}", flush=True)
+        else:
+            print(f"features ready: {out}", flush=True)
+    todo = [c for c in cfgs if _feature_key(c) not in failed]
+    print(f"training {len(todo)} runs, skipping {len(cfgs) - len(todo)}", flush=True)
+    summary = []
+    for c, out in zip(todo, frozen_run.map(todo, return_exceptions=True)):
+        if isinstance(out, BaseException):
+            print(f"run FAILED {c['name']} seed {c['seed']}: {out!r}", flush=True)
+        else:
+            summary += out
+            print(json.dumps(out), flush=True)
+    return summary
+
+
 @app.local_entrypoint()
 def anchors(
     anchors: str = ",".join(ANCHORS), seeds: str = "1,2,3", overrides: str = ""
@@ -268,6 +327,7 @@ def anchors(
     Each (anchor, seed) is spawned, so with ``modal run --detach`` the launching machine may disconnect;
     follow with ``modal app logs`` and collect with ``fetch --arm finetune``."""
     overrides = overrides.split()
+    print(f"pruned {len(prune_cache.remote())} stale cache files", flush=True)
     for a in anchors.split(","):
         for s in seeds.split(","):
             call = run_anchor.spawn(a, int(s), overrides)
@@ -283,6 +343,7 @@ def frozen(only_anchors: bool = False, seeds: str = "1,2,3"):
     cfgs = _frozen_configs(only_anchors, [int(s) for s in seeds.split(",")])
     groups = _feature_groups(cfgs)
     print(f"{len(cfgs)} runs, {len(groups)} feature sets", flush=True)
+    print(f"pruned {len(prune_cache.remote())} stale cache files", flush=True)
     call = frozen_driver.spawn(cfgs, groups)
     print(f"spawned frozen_driver: {call.object_id}", flush=True)
 

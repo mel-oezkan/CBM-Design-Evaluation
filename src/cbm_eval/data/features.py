@@ -10,8 +10,9 @@ import torch
 from torch.utils.data import DataLoader
 from torch.utils.data import Dataset as TorchDataset
 
+from ..cache import mark_used
 from ..structures import FeatureSplit
-from ..utils import rng_preserved, stable_hash
+from ..utils import atomic_save, rng_preserved, stable_hash
 from .base import ImageDataset
 
 log = logging.getLogger(__name__)
@@ -38,13 +39,16 @@ def load_features(
         Path(cache_dir) / "features" / dataset.name / f"{split}-{stable_hash(key)}.pt"
     )
     if path.exists():
-        return FeatureSplit(**torch.load(path, weights_only=False))
-    with (
-        rng_preserved()
-    ):  # a cold cache must not shift the run's random draws (see ``rng_preserved``)
-        data = _extract(dataset, backbone, split, patches, batch_size, num_workers)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(data, path)
+        data = torch.load(path, weights_only=False)
+    else:
+        with (
+            rng_preserved()
+        ):  # a cold cache must not shift the run's random draws (see ``rng_preserved``)
+            data = _extract(dataset, backbone, split, patches, batch_size, num_workers)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_save(data, path)
+    if patches:  # large: prunable when unused (``cache.prune``); clean features stay
+        mark_used(path)
     return FeatureSplit(**data)
 
 
@@ -131,7 +135,7 @@ def load_aux_features(
             [backbone.encode_aux(batch["image"]).float().cpu() for batch in loader]
         )
     path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(out, path)
+    atomic_save(out, path)
     return out
 
 
@@ -201,6 +205,7 @@ def load_augmented_features(
         / f"{split}-views-{stable_hash(key)}.pt"
     )
     if path.exists():
+        mark_used(path)  # large: prunable when unused (``cache.prune``)
         return torch.load(path)
     images = _SeededViews(
         dataset.torch_split(split, backbone.train_transform()), views, seed
@@ -232,5 +237,6 @@ def load_augmented_features(
             "the backbone's features are out of range (are its weights loaded?)"
         )
     path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(out, path)
+    atomic_save(out, path)
+    mark_used(path)
     return out

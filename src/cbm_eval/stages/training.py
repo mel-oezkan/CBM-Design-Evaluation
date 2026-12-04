@@ -246,6 +246,22 @@ class _Selection:
         )
         self.best = float("inf") if select == "val_loss" else float("-inf")
         self.state, self.bad, self.best_epoch, self.val_loss = None, 0, 0, float("nan")
+        self.finite_best = False  # whether the saved best weights are finite
+
+    def _finite(self) -> bool:
+        return all(
+            torch.isfinite(t).all()
+            for m in self.modules
+            for t in m.state_dict().values()
+            if t.is_floating_point()
+        )
+
+    def _diverged(self, epoch: int) -> RuntimeError:
+        return RuntimeError(
+            f"training diverged: the weights are not finite after {epoch} epoch(s) (selection by "
+            f"`{self.select}`, best epoch {self.best_epoch or 'none'}). Lower the learning rate of this "
+            "phase: `stages.training.lr`, `concept_lr` for x -> c, or `finetune.lr` for the backbone."
+        )
 
     def update(
         self,
@@ -255,7 +271,9 @@ class _Selection:
         **extra: float,
     ) -> bool:
         """Record an epoch's running training accuracy and (validation loss, accuracy); True to stop.
-        ``extra`` (training loss, seconds, learning rates) only goes to ``log``."""
+        ``extra`` (training loss, seconds, learning rates) only goes to ``log``. Raises once the weights
+        are not finite and no epoch with finite weights was saved: NaN weights stay NaN, so the phase
+        can no longer end with a usable model. A phase with a finite best epoch trains on and restores it."""
         val_loss, val_acc = val if val is not None else (float("nan"), None)
         if self.select == "val_loss":
             score, better = val_loss, val_loss < self.best - 1e-5
@@ -271,6 +289,7 @@ class _Selection:
                 best=bool(better),
                 **extra,
             )
+        finite = self._finite()
         if better:
             self.best, self.bad, self.best_epoch, self.val_loss = (
                 score,
@@ -284,15 +303,22 @@ class _Selection:
                 else copy.deepcopy(m.state_dict())
                 for m in self.modules
             ]
-            return False
-        self.bad += 1
-        return self.bad >= self.patience
+            self.finite_best = finite
+        else:
+            self.bad += 1
+        if not finite and not self.finite_best:
+            raise self._diverged(epoch)
+        return not better and self.bad >= self.patience
 
     def finish(self, epoch: int) -> dict[str, float]:
-        """Restore the best weights; the log of the phase."""
+        """Restore the best weights; the log of the phase. Raises if the weights the phase ends with are
+        not finite: with a NaN validation loss in every epoch no epoch is ever best, so nothing is
+        restored, and the diverged model would otherwise crash much later in an evaluator."""
         if self.state is not None:
             for m, s in zip(self.modules, self.state):
                 m.load_state_dict(s)
+        if not self._finite():
+            raise self._diverged(epoch)
         out = {
             "epochs": epoch,
             "val_loss": self.best if self.select == "val_loss" else self.val_loss,
@@ -544,6 +570,14 @@ class _ImageFeed:
             self.targets[fit_split] = (
                 None if t is None else torch.cat([t, self.targets["val"]])
             )
+        if (
+            len(fit) < spec.batch_size
+        ):  # drop_last would leave no batch: the encoder would never take a step
+            raise ValueError(
+                f"`stages.training.finetune.batch_size` ({spec.batch_size}) is larger than the "
+                f"fine-tuning split '{fit_split}' ({len(fit)} images), so an epoch has no full batch; "
+                f"set `stages.training.finetune.batch_size` to at most {len(fit)}"
+            )
         g = torch.Generator().manual_seed(seed)
         pin = device.type == "cuda"
         ordered = lambda split: DataLoader(
@@ -759,10 +793,9 @@ class _Base(Training):
         )
         self.drop_last = drop_last
         self.concept_loss, self.device = concept_loss, device
-        self.finetune = (
-            Finetune(**finetune) if finetune else None
-        )  # unknown keys raise TypeError
-        self.augment = Augment(**augment) if augment else None
+        # `finetune: {}` / `augment: {}` mean the defaults, not "off" (only None is off); unknown keys raise TypeError
+        self.finetune = Finetune(**finetune) if finetune is not None else None
+        self.augment = Augment(**augment) if augment is not None else None
         self.aux = (
             Aux(**aux) if aux is not None else None
         )  # `aux: {}` means the defaults, not "off"

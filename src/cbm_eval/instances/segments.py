@@ -26,7 +26,7 @@ from PIL import Image
 
 from ..registry import INSTANCES
 from ..structures import InstanceSplit
-from ..utils import rng_preserved, stable_hash
+from ..utils import atomic_save, rng_preserved, stable_hash
 from .base import InstanceSource, _concepts
 
 log = logging.getLogger(__name__)
@@ -233,7 +233,7 @@ class SegmentSource(InstanceSource):
                         len(paths),
                     )
         path.parent.mkdir(parents=True, exist_ok=True)
-        torch.save(records, path)
+        atomic_save(records, path)
         return records
 
     # -- encoding -------------------------------------------------------------------------------

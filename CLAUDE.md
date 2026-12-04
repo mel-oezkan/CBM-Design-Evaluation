@@ -9,6 +9,7 @@ file covers the rules for changing the code without breaking the architecture.
 ```bash
 uv sync                      # core + dev (pytest); `uv sync --all-extras` for CLIP / HF / Claude
 uv run pytest -q             # fully offline, ~5 s; must stay green and offline
+uv run pre-commit install    # once per clone: ruff-formats staged Python files on commit
 uv run --group docs properdocs build --strict   # docs site; must build without warnings
 uv run cbm-eval list         # every registered component, per registry
 uv run cbm-eval run configs/anchors/synthetic.yaml --seeds 0
@@ -152,8 +153,12 @@ Kind-specific contracts:
   from a `self.kw` dict of the output-relevant constructor args (as `SyntheticDataset`, the
   instance sources and `GroundingDINOScorer` do) rather than listing fields by hand;
   `tests/test_cache_keys.py` enforces this. Args that only batch work stay out of the key.
+  A large cache that only some configs read calls `cache.mark_used(path)` on every read and write,
+  so `cbm-eval cache prune` can delete it when unused (as augmented views and patch features do).
   Never cache a partial or failed result: `ClaudeClient` raises on refused or cut-off responses
-  instead of storing them, which is also why `max_tokens` can stay out of its key.
+  instead of storing them, which is also why `max_tokens` can stay out of its key. Write cache files
+  with `utils.atomic_save` / `utils.atomic_path` (never `torch.save` to the final path), so a write
+  cut off by a crash or a Modal timeout leaves no file that later runs would read.
 - Randomness flows from `cfg.seed` (`seed_everything`); don't create unseeded generators.
 - A cache miss must not advance the global RNG: compute it under `utils.rng_preserved()` (as
   `load_features`, the instance sources and `GroundingDINOScorer` do), so the first run of a config

@@ -1,0 +1,5 @@
+# Bulk formatting commits; `git blame` skips them.
+# Enable locally: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: ruff format the codebase
+60675bb7f77697e97a6a1aeab5c071f5d34794f4
