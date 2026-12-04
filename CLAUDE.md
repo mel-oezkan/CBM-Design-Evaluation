@@ -8,12 +8,22 @@ file covers the rules for changing the code without breaking the architecture.
 
 ```bash
 uv sync                      # core + dev (pytest); `uv sync --all-extras` for CLIP / HF / Claude
-uv run pytest -q             # fully offline, ~5 s; must stay green and offline
+uv run pytest -q --testmon   # while working: only the tests your change touches
+uv run pytest -q             # full suite, once before a commit/PR; ~35 s, must stay green and offline
 uv run pre-commit install    # once per clone: ruff-formats staged Python files on commit
 uv run --group docs properdocs build --strict   # docs site; must build without warnings
 uv run cbm-eval list         # every registered component, per registry
 uv run cbm-eval run configs/anchors/synthetic.yaml --seeds 0
 ```
+
+Don't rerun the full suite after every edit. `--testmon` reruns only the tests that execute the
+Python code you changed (its first run is a full run that records this). It misses two kinds of
+change, so run the full suite after them:
+
+- non-Python files: a YAML under `configs/` or test data;
+- module-level code: a class-level flag (`supports_bags`, `needs_patches`), a constant or a
+  registered name. Python runs it at import, so a test that only reads the value is not linked
+  to the file (flipping `Predictor.supports_bags` skips `test_bag_needs_a_bag_aware_predictor`).
 
 ## Architecture in one paragraph
 <!-- --8<-- [start:architecture] -->
