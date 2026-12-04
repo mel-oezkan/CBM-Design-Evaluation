@@ -104,6 +104,14 @@ def test_unknown_finetune_keys_are_rejected(base_cfg):
         PipelineBuilder(_cfg(base_cfg, {"name": "joint", "finetune": {"lrr": 0.1}}))
 
 
+def test_empty_finetune_and_augment_mean_the_defaults_not_off():
+    """`finetune: {}` / `augment: {}` turn the option on with its defaults (#51); only None is off."""
+    from cbm_eval.stages.training import Augment, Finetune, Joint
+    assert Joint(finetune={}).finetune == Finetune() and Joint(finetune={}).trains_backbone
+    assert Joint(augment={}).augment == Augment()
+    assert Joint(finetune=None).finetune is None and Joint(augment=None).augment is None
+
+
 ON_VAL = {"joint": {"select": "train_acc", "train_on_val": True},
           "sequential": {"concept_select": "train_acc", "concept_train_on_val": True},
           "independent_weighted": {"concept_select": "train_acc", "concept_train_on_val": True, "select": "val_acc"}}
