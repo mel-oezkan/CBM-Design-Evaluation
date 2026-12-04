@@ -12,7 +12,7 @@ You need Python 3.10+ and [uv](https://docs.astral.sh/uv/).
 git clone https://github.com/mel-oezkan/CBM-Design-Evaluation
 cd CBM-Design-Evaluation
 uv sync                  # core + pytest
-uv run pytest -q         # ~5 s, fully offline
+uv run pytest -q         # ~35 s, fully offline
 ```
 
 `uv sync --all-extras` adds the optional dependencies for real-data runs: OpenCLIP (`clip`),

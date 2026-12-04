@@ -5,7 +5,8 @@
 ```bash
 uv sync                                          # core + pytest, ruff, pre-commit
 uv run pre-commit install                        # once per clone: ruff format on every commit
-uv run pytest -q                                 # fully offline, ~5 s; must stay green and offline
+uv run pytest -q --testmon                       # while working: only the tests your change touches
+uv run pytest -q                                 # full suite before a commit/PR: ~35 s, offline
 uv run --group docs properdocs serve             # live docs preview at http://127.0.0.1:8000
 uv run --group docs properdocs build --strict    # must build without warnings
 ```
@@ -14,6 +15,12 @@ The pre-commit hook runs `ruff format` (line length 88, `[tool.ruff]` in `pyproj
 the Python files you stage. Keep `rev` in `.pre-commit-config.yaml` equal to the ruff version in
 `uv.lock`. The repo-wide format commit is listed in `.git-blame-ignore-revs`; run
 `git config blame.ignoreRevsFile .git-blame-ignore-revs` once so `git blame` skips it.
+
+`--testmon` ([pytest-testmon](https://testmon.org)) records which code each test executes and
+then reruns only the tests whose code changed. The first run is a full run that builds the
+record in `.testmondata`. It tracks Python files only: after you change a YAML under `configs/`
+or test data, run the test file that reads it, or the full suite. The full suite must pass
+before a commit or PR.
 
 The tests never touch the network or download weights, so they run anywhere. Please keep it that
 way: inject stub clients and models through constructor arguments instead (examples below).
