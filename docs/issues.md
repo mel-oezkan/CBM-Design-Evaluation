@@ -197,7 +197,8 @@ attach it as a sub-issue (see [Commands](#commands)).
 Use only labels that already exist (`gh label list`); never create new ones.
 
 - **Exactly one type label:** `bug` (behaviour is wrong, or code and docs disagree),
-  `enhancement` (new capability), `documentation` (docs only, code is right), or `question`.
+  `enhancement` (new capability, or correct output that costs extra work, e.g. a cache key
+  that is stricter than needed), `documentation` (docs only, code is right), or `question`.
 - **`needs-decision`** when the fix requires a choice only the owner can make (a default, a
   dependency, a licence, an API). Say in the body exactly what needs deciding and list the options.
 - **Priority / effort labels** (`p1-blocker` … `p4-contributors`, `oss-readiness`) only when
