@@ -17,9 +17,13 @@ uv run cbm-eval run configs/anchors/synthetic.yaml --seeds 0
 ```
 
 Don't rerun the full suite after every edit. `--testmon` reruns only the tests that execute the
-Python code you changed (its first run is a full run that records this). It does not see changes
-to non-Python files: after editing a YAML under `configs/` or test data, run the test file that
-reads it, or the full suite.
+Python code you changed (its first run is a full run that records this). It misses two kinds of
+change, so run the full suite after them:
+
+- non-Python files: a YAML under `configs/` or test data;
+- module-level code: a class-level flag (`supports_bags`, `needs_patches`), a constant or a
+  registered name. Python runs it at import, so a test that only reads the value is not linked
+  to the file (flipping `Predictor.supports_bags` skips `test_bag_needs_a_bag_aware_predictor`).
 
 ## Architecture in one paragraph
 <!-- --8<-- [start:architecture] -->
