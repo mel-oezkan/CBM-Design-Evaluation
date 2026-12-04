@@ -17,13 +17,28 @@ from cbm_eval.data.prepare import RECIPES, SCRIPT, check, prepare
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("datasets", nargs="+", choices=[*RECIPES, "all"], metavar="DATASET",
-                   help=f"one or more of: {', '.join(RECIPES)}, all")
-    p.add_argument("--root", default="data", help="folder that holds the datasets (default: data)")
-    p.add_argument("--check", action="store_true", help="only validate existing folders; download nothing")
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument(
+        "datasets",
+        nargs="+",
+        choices=[*RECIPES, "all"],
+        metavar="DATASET",
+        help=f"one or more of: {', '.join(RECIPES)}, all",
+    )
+    p.add_argument(
+        "--root", default="data", help="folder that holds the datasets (default: data)"
+    )
+    p.add_argument(
+        "--check",
+        action="store_true",
+        help="only validate existing folders; download nothing",
+    )
     args = p.parse_args()
-    names = list(RECIPES) if "all" in args.datasets else list(dict.fromkeys(args.datasets))
+    names = (
+        list(RECIPES) if "all" in args.datasets else list(dict.fromkeys(args.datasets))
+    )
 
     failed = 0
     for name in names:

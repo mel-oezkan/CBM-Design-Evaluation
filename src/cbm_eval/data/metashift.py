@@ -22,7 +22,9 @@ class MetaShift(ImageDataset):
     name = "metashift"
     n_attrs = 2
 
-    def __init__(self, root: str = "data/metashift", class_names: list[str] | None = None):
+    def __init__(
+        self, root: str = "data/metashift", class_names: list[str] | None = None
+    ):
         self.root = Path(root)
         meta = self.root / "metadata.csv"
         if not meta.exists():
@@ -40,7 +42,11 @@ class MetaShift(ImageDataset):
     def samples(self, split: str) -> list[Sample]:
         col = self.meta["split"]
         # not `col.dtype == object`: pandas >= 3 reads strings as StringDtype
-        mask = (col == _SPLIT_IDS[split]) if pd.api.types.is_numeric_dtype(col) else (col == split)
+        mask = (
+            (col == _SPLIT_IDS[split])
+            if pd.api.types.is_numeric_dtype(col)
+            else (col == split)
+        )
         return [
             Sample(image=str(self.root / r.filename), label=int(r.y), attr=int(r.a))
             for r in self.meta[mask].itertuples()

@@ -211,7 +211,11 @@ from cbm_eval.results import ResultsStore
 
 df = ResultsStore("results/waterbirds.jsonl").load()
 df = df[df["tags.ablation"] == "waterbirds_budget"]
-print(analysis.aggregate(df, ["metric.shift.test.wga"], by=["factor.filtering", "factor.predictor"]))
+print(
+    analysis.aggregate(
+        df, ["metric.shift.test.wga"], by=["factor.filtering", "factor.predictor"]
+    )
+)
 ```
 
 ## Reproducing a paper

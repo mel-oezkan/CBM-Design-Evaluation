@@ -80,13 +80,21 @@ class ConceptLayer(nn.Module):
     truncated at +-2 std (None: PyTorch's default init). An alignment's ``init_weight`` takes precedence.
     """
 
-    def __init__(self, in_dim: int, aligned: AlignedConcepts, dropout: float = 0.0, standardize: bool = True,
-                 init_std: float | None = None):
+    def __init__(
+        self,
+        in_dim: int,
+        aligned: AlignedConcepts,
+        dropout: float = 0.0,
+        standardize: bool = True,
+        init_std: float | None = None,
+    ):
         super().__init__()
         k = len(aligned.concepts)
         self.n_concepts, self.target_type = k, aligned.target_type
         self.linear = nn.Linear(in_dim, k)
-        self.dropout = nn.Dropout(dropout) if dropout else None  # none at all at 0: no RNG draws
+        self.dropout = (
+            nn.Dropout(dropout) if dropout else None
+        )  # none at all at 0: no RNG draws
         self.standardize = standardize
         self.register_buffer("x_mean", torch.zeros(in_dim))
         self.register_buffer("x_std", torch.ones(in_dim))
@@ -96,10 +104,14 @@ class ConceptLayer(nn.Module):
         if aligned.init_weight is not None:
             w = aligned.init_weight.float()
             with torch.no_grad():
-                self.linear.weight.copy_(w / w.norm(dim=1, keepdim=True).clamp_min(1e-8))
+                self.linear.weight.copy_(
+                    w / w.norm(dim=1, keepdim=True).clamp_min(1e-8)
+                )
                 self.linear.bias.zero_()
         elif init_std is not None:
-            nn.init.trunc_normal_(self.linear.weight, std=init_std, a=-2 * init_std, b=2 * init_std)
+            nn.init.trunc_normal_(
+                self.linear.weight, std=init_std, a=-2 * init_std, b=2 * init_std
+            )
         if self.frozen:
             self.linear.requires_grad_(False)
 
@@ -148,12 +160,20 @@ class ConceptLayer(nn.Module):
     @abstractmethod
     def represent(self, c_hat: torch.Tensor, x: torch.Tensor) -> torch.Tensor: ...
 
-    def forward(self, x: torch.Tensor, intervene: tuple[torch.Tensor, torch.Tensor] | None = None):
+    def forward(
+        self,
+        x: torch.Tensor,
+        intervene: tuple[torch.Tensor, torch.Tensor] | None = None,
+    ):
         """``intervene = (mask, values)`` replaces concept predictions (see ``intervened``)."""
         return self.from_logits(self.concept_logits(x), x, intervene)
 
-    def from_logits(self, logits: torch.Tensor, x: torch.Tensor | None,
-                    intervene: tuple[torch.Tensor, torch.Tensor] | None = None):
+    def from_logits(
+        self,
+        logits: torch.Tensor,
+        x: torch.Tensor | None,
+        intervene: tuple[torch.Tensor, torch.Tensor] | None = None,
+    ):
         """``(c_hat, representation)`` from concept logits. ``forward`` and the training stages compose
         the layer through this method. Override it only when the representation needs the logits
         themselves, which ``activate`` can lose (``logits: {raw: true}``); otherwise override ``represent``."""
@@ -162,7 +182,9 @@ class ConceptLayer(nn.Module):
             c_hat, _ = self.intervened(c_hat, intervene)
         return c_hat, self.represent(c_hat, x)
 
-    def intervened(self, c_hat: torch.Tensor, intervene: tuple[torch.Tensor, torch.Tensor]):
+    def intervened(
+        self, c_hat: torch.Tensor, intervene: tuple[torch.Tensor, torch.Tensor]
+    ):
         """``(c_hat with intervene = (mask, values) applied, mask)``. On instance bags, an image-level
         (N, K) mask or value applies to every instance of the image."""
         mask, values = intervene
@@ -192,9 +214,13 @@ class PredictorHead(nn.Module):
 
     optimizer: str | None = None  # None: the training stage's optimizer
     lr: float | None = None
-    uses_features: bool = True  # False when ``forward`` ignores ``x_norm`` (training then passes None)
+    uses_features: bool = (
+        True  # False when ``forward`` ignores ``x_norm`` (training then passes None)
+    )
 
-    def forward(self, rep: torch.Tensor, x_norm: torch.Tensor, bag: Bag | None = None) -> torch.Tensor:
+    def forward(
+        self, rep: torch.Tensor, x_norm: torch.Tensor, bag: Bag | None = None
+    ) -> torch.Tensor:
         raise NotImplementedError
 
     def phases(self) -> list[list[nn.Parameter]]:
@@ -212,7 +238,9 @@ class PredictorHead(nn.Module):
 
 
 class Predictor(ABC):
-    supports_bags: bool = False  # True when the head pools an instance axis (needed with `instances:`)
+    supports_bags: bool = (
+        False  # True when the head pools an instance axis (needed with `instances:`)
+    )
 
     @abstractmethod
     def build(self, rep_dim: int, num_classes: int, feat_dim: int) -> PredictorHead: ...
@@ -234,5 +262,11 @@ class Training(ABC):
     num_workers: int = 0
 
     @abstractmethod
-    def fit(self, layer: ConceptLayer, head: PredictorHead, aligned: AlignedConcepts,
-            ctx: "Context", encoder: nn.Module | None = None) -> dict[str, float]: ...
+    def fit(
+        self,
+        layer: ConceptLayer,
+        head: PredictorHead,
+        aligned: AlignedConcepts,
+        ctx: "Context",
+        encoder: nn.Module | None = None,
+    ) -> dict[str, float]: ...

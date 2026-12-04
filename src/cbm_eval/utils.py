@@ -25,7 +25,9 @@ def rng_preserved() -> Iterator[None]:
     cache would not: the first run of a config equals every later one. Side work such as W&B
     tracking runs under it too."""
     py, np_state = random.getstate(), np.random.get_state()
-    devices = list(range(torch.cuda.device_count())) if torch.cuda.is_initialized() else []
+    devices = (
+        list(range(torch.cuda.device_count())) if torch.cuda.is_initialized() else []
+    )
     with torch.random.fork_rng(devices=devices):
         try:
             yield
@@ -37,7 +39,13 @@ def rng_preserved() -> Iterator[None]:
 def rng_state() -> tuple:
     """The global CPU generators that ``seed_everything`` seeds, comparable with ``==``."""
     kind, keys, *rest = np.random.get_state()
-    return random.getstate(), kind, keys.tobytes(), tuple(rest), torch.get_rng_state().numpy().tobytes()
+    return (
+        random.getstate(),
+        kind,
+        keys.tobytes(),
+        tuple(rest),
+        torch.get_rng_state().numpy().tobytes(),
+    )
 
 
 def resolve_device(device: str = "auto") -> torch.device:
@@ -51,7 +59,9 @@ def resolve_device(device: str = "auto") -> torch.device:
 
 
 def stable_hash(obj: Any, n: int = 12) -> str:
-    return hashlib.sha1(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()[:n]
+    return hashlib.sha1(
+        json.dumps(obj, sort_keys=True, default=str).encode()
+    ).hexdigest()[:n]
 
 
 class JsonCache:
@@ -70,7 +80,9 @@ class JsonCache:
         f.write_text(json.dumps({"key": key, "value": value}, default=str))
 
 
-def standardize(x: torch.Tensor, mean: torch.Tensor | None = None, std: torch.Tensor | None = None):
+def standardize(
+    x: torch.Tensor, mean: torch.Tensor | None = None, std: torch.Tensor | None = None
+):
     mean = x.mean(0) if mean is None else mean
     std = x.std(0).clamp_min(1e-6) if std is None else std
     return (x - mean) / std, mean, std

@@ -25,7 +25,9 @@ import pandas as pd
 from ..registry import DATASETS
 
 SCRIPT = "uv run python scripts/prepare_data.py"
-_UA = {"User-Agent": "Mozilla/5.0"}  # data.caltech.edu answers urllib's default agent with 403
+_UA = {
+    "User-Agent": "Mozilla/5.0"
+}  # data.caltech.edu answers urllib's default agent with 403
 
 
 @dataclass(frozen=True)
@@ -62,6 +64,7 @@ class Recipe:
 
 # ---------------------------------------------------------------------------------------- helpers
 
+
 def _read(path: Path) -> list[list[str]]:
     return [line.split() for line in path.read_text().splitlines() if line.strip()]
 
@@ -76,7 +79,11 @@ def _count_lines(path: Path) -> int:
 
 def _rows(path: Path, want: int) -> list[str]:
     n = _count_lines(path)
-    return [] if n == want else [f"{path} has {n} rows, expected {want} (truncated or wrong file)"]
+    return (
+        []
+        if n == want
+        else [f"{path} has {n} rows, expected {want} (truncated or wrong file)"]
+    )
 
 
 def _absent(folder: Path, marker: str, aliases: tuple[str, ...] = ()) -> list[str]:
@@ -86,7 +93,11 @@ def _absent(folder: Path, marker: str, aliases: tuple[str, ...] = ()) -> list[st
         return []
     msg = f"{folder / marker} not found"
     nested = sorted(folder.glob(f"*/{marker}")) if folder.is_dir() else []
-    renamed = [folder.parent / a / marker for a in aliases if (folder.parent / a / marker).exists()]
+    renamed = [
+        folder.parent / a / marker
+        for a in aliases
+        if (folder.parent / a / marker).exists()
+    ]
     if nested:
         msg += f"; found {nested[0]}: the folder is nested one level too deep, move its content up"
     elif renamed:
@@ -98,13 +109,18 @@ def _missing_files(base: Path, names: list[str]) -> list[str]:
     missing = [n for n in names if not (base / n).is_file()]
     if not missing:
         return []
-    return [f"{len(missing)} of {len(names)} image files are missing under {base}, e.g. "
-            + ", ".join(missing[:3])]
+    return [
+        f"{len(missing)} of {len(names)} image files are missing under {base}, e.g. "
+        + ", ".join(missing[:3])
+    ]
 
 
 def _binary(meta: pd.DataFrame, cols: list[str], path: Path) -> list[str]:
-    return [f"{path}: column '{c}' has values {sorted(set(meta[c]) - {0, 1})} outside 0/1"
-            for c in cols if not set(meta[c]) <= {0, 1}]
+    return [
+        f"{path}: column '{c}' has values {sorted(set(meta[c]) - {0, 1})} outside 0/1"
+        for c in cols
+        if not set(meta[c]) <= {0, 1}
+    ]
 
 
 def _load(spec: dict[str, Any], sizes: dict[str, int]) -> tuple[Any, list[str]]:
@@ -113,47 +129,86 @@ def _load(spec: dict[str, Any], sizes: dict[str, int]) -> tuple[Any, list[str]]:
         ds = DATASETS.build(spec)
         got = {s: len(ds.samples(s)) for s in ds.splits}
     except Exception as e:  # noqa: BLE001 - any loader failure is a finding, reported verbatim
-        return None, [f"the '{spec['name']}' loader fails on this folder: {type(e).__name__}: {e}"]
+        return None, [
+            f"the '{spec['name']}' loader fails on this folder: {type(e).__name__}: {e}"
+        ]
     problems = [f"the loader finds no {s} samples" for s, n in got.items() if n == 0]
-    problems += [f"the loader finds {got[s]} {s} samples, expected {n}" for s, n in sizes.items() if got[s] != n]
+    problems += [
+        f"the loader finds {got[s]} {s} samples, expected {n}"
+        for s, n in sizes.items()
+        if got[s] != n
+    ]
     return ds, problems
 
 
 # ---------------------------------------------------------------------------------------- checks
 
-_CUB_FILES = ["images.txt", "classes.txt", "image_class_labels.txt", "train_test_split.txt",
-              "attributes/image_attribute_labels.txt", "parts/parts.txt", "parts/part_locs.txt"]
+_CUB_FILES = [
+    "images.txt",
+    "classes.txt",
+    "image_class_labels.txt",
+    "train_test_split.txt",
+    "attributes/image_attribute_labels.txt",
+    "parts/parts.txt",
+    "parts/part_locs.txt",
+]
 
 
 def _cub_attributes(folder: Path) -> Path | None:
     """``attributes.txt``: inside ``attributes/`` or, as the archive ships it, next to the folder."""
-    return next((p for p in (folder / "attributes" / "attributes.txt", folder.parent / "attributes.txt")
-                 if p.is_file()), None)
+    return next(
+        (
+            p
+            for p in (
+                folder / "attributes" / "attributes.txt",
+                folder.parent / "attributes.txt",
+            )
+            if p.is_file()
+        ),
+        None,
+    )
 
 
 def check_cub(folder: Path, expect: dict[str, Any]) -> list[str]:
     """The official ``CUB_200_2011`` folder (``attributes.txt`` may sit next to it)."""
     if problems := _absent(folder, "images.txt"):
         return problems
-    problems = [f"{folder / f} not found" for f in _CUB_FILES if not (folder / f).is_file()]
+    problems = [
+        f"{folder / f} not found" for f in _CUB_FILES if not (folder / f).is_file()
+    ]
     attrs = _cub_attributes(folder)
     if attrs is None:
-        problems.append(f"attributes.txt not found in {folder / 'attributes'} or {folder.parent} "
-                        "(the archive puts it next to CUB_200_2011/)")
+        problems.append(
+            f"attributes.txt not found in {folder / 'attributes'} or {folder.parent} "
+            "(the archive puts it next to CUB_200_2011/)"
+        )
     if problems:
         return problems
     n, k, q = expect["images"], expect["attributes"], expect["parts"]
-    for path, want in [(folder / "images.txt", n), (folder / "image_class_labels.txt", n),
-                       (folder / "train_test_split.txt", n), (folder / "classes.txt", expect["classes"]),
-                       (attrs, k), (folder / "parts" / "parts.txt", q), (folder / "parts" / "part_locs.txt", n * q),
-                       (folder / "attributes" / "image_attribute_labels.txt", n * k)]:
+    for path, want in [
+        (folder / "images.txt", n),
+        (folder / "image_class_labels.txt", n),
+        (folder / "train_test_split.txt", n),
+        (folder / "classes.txt", expect["classes"]),
+        (attrs, k),
+        (folder / "parts" / "parts.txt", q),
+        (folder / "parts" / "part_locs.txt", n * q),
+        (folder / "attributes" / "image_attribute_labels.txt", n * k),
+    ]:
         problems += _rows(path, want)
     split = Counter(t for _, t in _read(folder / "train_test_split.txt"))
-    problems += [f"train_test_split.txt marks {split[flag]} images as {s}, expected {expect[s]}"
-                 for s, flag in (("train", "1"), ("test", "0")) if split[flag] != expect[s]]
-    problems += _missing_files(folder / "images", [p for _, p in _read(folder / "images.txt")])
+    problems += [
+        f"train_test_split.txt marks {split[flag]} images as {s}, expected {expect[s]}"
+        for s, flag in (("train", "1"), ("test", "0"))
+        if split[flag] != expect[s]
+    ]
+    problems += _missing_files(
+        folder / "images", [p for _, p in _read(folder / "images.txt")]
+    )
     if not problems:
-        _, problems = _load({"name": "cub", "root": str(folder)}, {"test": expect["test"]})
+        _, problems = _load(
+            {"name": "cub", "root": str(folder)}, {"test": expect["test"]}
+        )
     return problems
 
 
@@ -165,27 +220,43 @@ def check_cub_parts(folder: Path, expect: dict[str, Any]) -> list[str]:
         return problems
     cub = folder.parent.parent
     if not (cub / "images.txt").is_file():
-        return [f"{cub} is not a CUB folder: the masks must sit under <CUB_200_2011>/part_segmentations/"]
+        return [
+            f"{cub} is not a CUB folder: the masks must sit under <CUB_200_2011>/part_segmentations/"
+        ]
     dirs = [d for d in folder.iterdir() if d.is_dir()]
     bad = [d.name for d in dirs if not d.name.isdigit()]
     if bad:
-        return [f"{folder} must hold one folder per CUB class id (1..200); found {bad[:3]}"]
+        return [
+            f"{folder} must hold one folder per CUB class id (1..200); found {bad[:3]}"
+        ]
     masks = [p for d in dirs for p in d.glob("*.png")]
-    problems = [] if len(dirs) == expect["classes"] else \
-        [f"{folder} has {len(dirs)} class folders, expected {expect['classes']}"]
+    problems = (
+        []
+        if len(dirs) == expect["classes"]
+        else [f"{folder} has {len(dirs)} class folders, expected {expect['classes']}"]
+    )
     if len(masks) != expect["masks"]:
-        problems.append(f"{folder} has {len(masks)} mask files, expected {expect['masks']}")
+        problems.append(
+            f"{folder} has {len(masks)} mask files, expected {expect['masks']}"
+        )
     # The loader finds masks by class id and image stem: every known part file must match one image.
     images = dict(_read(cub / "images.txt"))
     stems: dict[str, set[str]] = defaultdict(set)
     for i, c in _read(cub / "image_class_labels.txt"):
         stems[c].add(Path(images[i]).stem)
     parts = [f for files in _SEG_FILES.values() for f in files]
-    orphans = [p for p in masks for f in parts
-               if p.name.endswith(f"_{f}.png") and p.name[: -len(f) - 5] not in stems[p.parent.name]]
+    orphans = [
+        p
+        for p in masks
+        for f in parts
+        if p.name.endswith(f"_{f}.png")
+        and p.name[: -len(f) - 5] not in stems[p.parent.name]
+    ]
     if orphans:
-        problems.append(f"{len(orphans)} masks match no image of their class in {cub / 'images.txt'}, "
-                        f"e.g. {orphans[0].relative_to(folder)}")
+        problems.append(
+            f"{len(orphans)} masks match no image of their class in {cub / 'images.txt'}, "
+            f"e.g. {orphans[0].relative_to(folder)}"
+        )
     if not problems:
         ds, problems = _load({"name": "cub", "root": str(cub)}, {})
         if ds is not None and not ds.part_spec().seg_groups:
@@ -212,41 +283,75 @@ def check_cub_koh_split(folder: Path, expect: dict[str, Any]) -> list[str]:
             problems.append(f"{path}: some img_path values have no 'images/' component")
     cub = folder.parent.parent / "CUB_200_2011"
     if not problems and not (cub / "images.txt").is_file():
-        problems.append(f"{cub} not found: prepare 'cub' first; the split only selects CUB images")
+        problems.append(
+            f"{cub} not found: prepare 'cub' first; the split only selects CUB images"
+        )
     if not problems:
-        _, problems = _load({"name": "cub", "root": str(cub), "majority_vote": "koh",
-                              "split_dir": str(folder)}, sizes)
+        _, problems = _load(
+            {
+                "name": "cub",
+                "root": str(cub),
+                "majority_vote": "koh",
+                "split_dir": str(folder),
+            },
+            sizes,
+        )
     return problems
 
 
 def check_waterbirds(folder: Path, expect: dict[str, Any]) -> list[str]:
     """``metadata.csv`` (``img_filename, y, split, place``; split 0/1/2) and the images it lists."""
-    if problems := _absent(folder, "metadata.csv", ("waterbird_complete95_forest2water2",)):
+    if problems := _absent(
+        folder, "metadata.csv", ("waterbird_complete95_forest2water2",)
+    ):
         return problems
     path = folder / "metadata.csv"
     meta = pd.read_csv(path)
     if missing := {"img_filename", "y", "split", "place"} - set(meta.columns):
         return [f"{path} lacks the columns {sorted(missing)}"]
-    problems = [] if len(meta) == expect["images"] else [f"{path} has {len(meta)} rows, expected {expect['images']}"]
+    problems = (
+        []
+        if len(meta) == expect["images"]
+        else [f"{path} has {len(meta)} rows, expected {expect['images']}"]
+    )
     split = Counter(meta["split"])
-    problems += [f"{path} has {split[i]} {s} rows (split == {i}), expected {expect[s]}"
-                 for i, s in enumerate(("train", "val", "test")) if split[i] != expect[s]]
+    problems += [
+        f"{path} has {split[i]} {s} rows (split == {i}), expected {expect[s]}"
+        for i, s in enumerate(("train", "val", "test"))
+        if split[i] != expect[s]
+    ]
     problems += _binary(meta, ["y", "place"], path)
     problems += _missing_files(folder, list(meta["img_filename"]))
     if not problems:
-        _, problems = _load({"name": "waterbirds", "root": str(folder)},
-                             {s: expect[s] for s in ("train", "val", "test")})
+        _, problems = _load(
+            {"name": "waterbirds", "root": str(folder)},
+            {s: expect[s] for s in ("train", "val", "test")},
+        )
     return problems
 
 
-_MS_SPLITS = {0: "train", 1: "val", 2: "test", "train": "train", "val": "val", "test": "test"}
+_MS_SPLITS = {
+    0: "train",
+    1: "val",
+    2: "test",
+    "train": "train",
+    "val": "val",
+    "test": "test",
+}
 
 
 def check_metashift(folder: Path, expect: dict[str, Any]) -> list[str]:
     """``metadata.csv`` (``filename, y, a, split``; split 0/1/2 or train/val/test), paths relative to the folder."""
-    if not (folder / "metadata.csv").exists() and (folder / "metadata_metashift.csv").exists():
-        return [(f"{folder} has SubpopBench's metadata_metashift.csv but no metadata.csv; "
-                 "run the prepare step to convert it")]
+    if (
+        not (folder / "metadata.csv").exists()
+        and (folder / "metadata_metashift.csv").exists()
+    ):
+        return [
+            (
+                f"{folder} has SubpopBench's metadata_metashift.csv but no metadata.csv; "
+                "run the prepare step to convert it"
+            )
+        ]
     if problems := _absent(folder, "metadata.csv"):
         return problems
     path = folder / "metadata.csv"
@@ -254,16 +359,27 @@ def check_metashift(folder: Path, expect: dict[str, Any]) -> list[str]:
     if missing := {"filename", "y", "a", "split"} - set(meta.columns):
         return [f"{path} lacks the columns {sorted(missing)}"]
     if unknown := set(meta["split"]) - set(_MS_SPLITS):
-        return [f"{path}: unknown split values {sorted(map(str, unknown))} (use 0/1/2 or train/val/test)"]
-    problems = [] if len(meta) == expect["images"] else [f"{path} has {len(meta)} rows, expected {expect['images']}"]
+        return [
+            f"{path}: unknown split values {sorted(map(str, unknown))} (use 0/1/2 or train/val/test)"
+        ]
+    problems = (
+        []
+        if len(meta) == expect["images"]
+        else [f"{path} has {len(meta)} rows, expected {expect['images']}"]
+    )
     split = Counter(_MS_SPLITS[v] for v in meta["split"])
-    problems += [f"{path} has {split[s]} {s} rows, expected {expect[s]}"
-                 for s in ("train", "val", "test") if split[s] != expect[s]]
+    problems += [
+        f"{path} has {split[s]} {s} rows, expected {expect[s]}"
+        for s in ("train", "val", "test")
+        if split[s] != expect[s]
+    ]
     problems += _binary(meta, ["y", "a"], path)
     problems += _missing_files(folder, list(meta["filename"]))
     if not problems:
-        _, problems = _load({"name": "metashift", "root": str(folder)},
-                             {s: expect[s] for s in ("train", "val", "test")})
+        _, problems = _load(
+            {"name": "metashift", "root": str(folder)},
+            {s: expect[s] for s in ("train", "val", "test")},
+        )
     return problems
 
 
@@ -278,72 +394,124 @@ def convert_metashift(folder: Path) -> list[str]:
         return [f"{src} not found: run the SubpopBench steps above first"]
     meta = pd.read_csv(src)
     marker = "MetaShift-Cat-Dog-indoor-outdoor"
-    rel = [Path(*p.parts[p.parts.index(marker):]).as_posix() if marker in p.parts else None
-           for p in map(Path, meta["filename"])]
+    rel = [
+        Path(*p.parts[p.parts.index(marker) :]).as_posix()
+        if marker in p.parts
+        else None
+        for p in map(Path, meta["filename"])
+    ]
     if None in rel:
-        return [f"{src}: some filenames do not contain '{marker}/', e.g. {meta['filename'][rel.index(None)]}"]
-    meta.assign(filename=rel)[["filename", "y", "a", "split"]].to_csv(folder / "metadata.csv", index=False)
+        return [
+            f"{src}: some filenames do not contain '{marker}/', e.g. {meta['filename'][rel.index(None)]}"
+        ]
+    meta.assign(filename=rel)[["filename", "y", "a", "split"]].to_csv(
+        folder / "metadata.csv", index=False
+    )
     print(f"  wrote {folder / 'metadata.csv'} from {src.name}")
     return []
 
 
 # ---------------------------------------------------------------------------------------- recipes
 
-RECIPES: dict[str, Recipe] = {r.name: r for r in [
-    Recipe(
-        "cub", "CUB_200_2011", check=check_cub,
-        expect={"images": 11788, "classes": 200, "attributes": 312, "parts": 15, "train": 5994, "test": 5794},
-        archives=(Archive("https://data.caltech.edu/records/65de6-vp158/files/CUB_200_2011.tgz?download=1",
-                          "0c685df5597a8b24909f6a7c9db6d11e008733779a671760afef78feb49bf081",
-                          "CUB_200_2011.tgz"),),
-        terms="CUB-200-2011 (Wah et al., 2011). The Caltech data record lists the license as CC BY; the "
-              "images come from Flickr. Cite the dataset as the record asks: "
-              "https://data.caltech.edu/records/65de6-vp158"),
-    Recipe(
-        "cub-parts", "CUB_200_2011/part_segmentations/AnnotationMasksPerclass", check=check_cub_parts,
-        expect={"classes": 67, "masks": 14245}, needs=("cub",),
-        archives=(Archive("https://github.com/hamedbehzadi/CUB70-PartSegmentationDataset/raw/main/"
-                          "AnnotationMasksPerclass.tar.xz",
-                          "2d5d4f59fe8c4debd94e2272ad5cec65bfca3a0412952ffb5bfef87f29fdbd73",
-                          "AnnotationMasksPerclass.tar.xz", extract_to="CUB_200_2011/part_segmentations"),),
-        terms="CUB70 part segmentations (Behzadi et al.), MIT license: "
-              "https://github.com/hamedbehzadi/CUB70-PartSegmentationDataset. The masks are drawn on CUB "
-              "images, so CUB's terms apply too."),
-    Recipe(
-        "cub-koh-split", "CUB_processed/class_attr_data_10", check=check_cub_koh_split,
-        expect={"train": 4796, "val": 1198, "test": 5794}, needs=("cub",),
-        manual="Download Koh et al.'s CUB_processed bundle from Codalab (worksheet "
-               "0x362911581fcd4e048ddfd84f47203fd2, bundle 0x5b9d528d2101418b87212db92fea6683), through the web "
-               "page or `cl download 0x5b9d528d2101418b87212db92fea6683 -o {root}/CUB_processed`, so that "
-               "{root}/CUB_processed/class_attr_data_10/{{train,val,test}}.pkl exist.",
-        terms="Koh et al. (2020) CUB train/val split, from https://github.com/yewsiang/ConceptBottleneck (MIT). "
-              "It only selects CUB images, so CUB's terms apply."),
-    Recipe(
-        "waterbirds", "waterbirds", check=check_waterbirds,
-        expect={"images": 11788, "train": 4795, "val": 1199, "test": 5794},
-        archives=(Archive("https://downloads.cs.stanford.edu/nlp/data/dro/waterbird_complete95_forest2water2.tar.gz",
-                          "56c51b77f7d17283ac97003d973e9107e8af9ceebffcb0c8be14d024f846f951",
-                          "waterbird_complete95_forest2water2.tar.gz",
-                          rename=("waterbird_complete95_forest2water2", "waterbirds")),),
-        terms="Waterbirds (Sagawa et al., 2020), the group DRO release (https://github.com/kohpangwei/group_DRO, "
-              "MIT). Birds come from CUB-200-2011 and backgrounds from Places; Places images are for "
-              "non-commercial research and education only (http://places2.csail.mit.edu)."),
-    Recipe(
-        "metashift", "metashift", check=check_metashift, convert=convert_metashift,
-        expect={"images": 3499, "train": 2276, "val": 349, "test": 874},
-        manual="Generate the cat/dog subset with SubpopBench (https://github.com/YyzHarry/SubpopBench):\n"
-               "  git clone https://github.com/YyzHarry/SubpopBench\n"
-               "  pip install gdown numpy pandas scikit-learn\n"
-               "  python SubpopBench/subpopbench/scripts/download.py metashift --data_path {root} --download\n"
-               "This writes {root}/metashift/metadata_metashift.csv; then run this command again to convert it.",
-        terms="MetaShift (Liang & Zou, 2022; https://github.com/Weixin-Liang/MetaShift, MIT). The images come "
-              "from Visual Genome (CC BY 4.0); the cat/dog subset and its split come from SubpopBench (MIT)."),
-]}
+RECIPES: dict[str, Recipe] = {
+    r.name: r
+    for r in [
+        Recipe(
+            "cub",
+            "CUB_200_2011",
+            check=check_cub,
+            expect={
+                "images": 11788,
+                "classes": 200,
+                "attributes": 312,
+                "parts": 15,
+                "train": 5994,
+                "test": 5794,
+            },
+            archives=(
+                Archive(
+                    "https://data.caltech.edu/records/65de6-vp158/files/CUB_200_2011.tgz?download=1",
+                    "0c685df5597a8b24909f6a7c9db6d11e008733779a671760afef78feb49bf081",
+                    "CUB_200_2011.tgz",
+                ),
+            ),
+            terms="CUB-200-2011 (Wah et al., 2011). The Caltech data record lists the license as CC BY; the "
+            "images come from Flickr. Cite the dataset as the record asks: "
+            "https://data.caltech.edu/records/65de6-vp158",
+        ),
+        Recipe(
+            "cub-parts",
+            "CUB_200_2011/part_segmentations/AnnotationMasksPerclass",
+            check=check_cub_parts,
+            expect={"classes": 67, "masks": 14245},
+            needs=("cub",),
+            archives=(
+                Archive(
+                    "https://github.com/hamedbehzadi/CUB70-PartSegmentationDataset/raw/main/"
+                    "AnnotationMasksPerclass.tar.xz",
+                    "2d5d4f59fe8c4debd94e2272ad5cec65bfca3a0412952ffb5bfef87f29fdbd73",
+                    "AnnotationMasksPerclass.tar.xz",
+                    extract_to="CUB_200_2011/part_segmentations",
+                ),
+            ),
+            terms="CUB70 part segmentations (Behzadi et al.), MIT license: "
+            "https://github.com/hamedbehzadi/CUB70-PartSegmentationDataset. The masks are drawn on CUB "
+            "images, so CUB's terms apply too.",
+        ),
+        Recipe(
+            "cub-koh-split",
+            "CUB_processed/class_attr_data_10",
+            check=check_cub_koh_split,
+            expect={"train": 4796, "val": 1198, "test": 5794},
+            needs=("cub",),
+            manual="Download Koh et al.'s CUB_processed bundle from Codalab (worksheet "
+            "0x362911581fcd4e048ddfd84f47203fd2, bundle 0x5b9d528d2101418b87212db92fea6683), through the web "
+            "page or `cl download 0x5b9d528d2101418b87212db92fea6683 -o {root}/CUB_processed`, so that "
+            "{root}/CUB_processed/class_attr_data_10/{{train,val,test}}.pkl exist.",
+            terms="Koh et al. (2020) CUB train/val split, from https://github.com/yewsiang/ConceptBottleneck (MIT). "
+            "It only selects CUB images, so CUB's terms apply.",
+        ),
+        Recipe(
+            "waterbirds",
+            "waterbirds",
+            check=check_waterbirds,
+            expect={"images": 11788, "train": 4795, "val": 1199, "test": 5794},
+            archives=(
+                Archive(
+                    "https://downloads.cs.stanford.edu/nlp/data/dro/waterbird_complete95_forest2water2.tar.gz",
+                    "56c51b77f7d17283ac97003d973e9107e8af9ceebffcb0c8be14d024f846f951",
+                    "waterbird_complete95_forest2water2.tar.gz",
+                    rename=("waterbird_complete95_forest2water2", "waterbirds"),
+                ),
+            ),
+            terms="Waterbirds (Sagawa et al., 2020), the group DRO release (https://github.com/kohpangwei/group_DRO, "
+            "MIT). Birds come from CUB-200-2011 and backgrounds from Places; Places images are for "
+            "non-commercial research and education only (http://places2.csail.mit.edu).",
+        ),
+        Recipe(
+            "metashift",
+            "metashift",
+            check=check_metashift,
+            convert=convert_metashift,
+            expect={"images": 3499, "train": 2276, "val": 349, "test": 874},
+            manual="Generate the cat/dog subset with SubpopBench (https://github.com/YyzHarry/SubpopBench):\n"
+            "  git clone https://github.com/YyzHarry/SubpopBench\n"
+            "  pip install gdown numpy pandas scikit-learn\n"
+            "  python SubpopBench/subpopbench/scripts/download.py metashift --data_path {root} --download\n"
+            "This writes {root}/metashift/metadata_metashift.csv; then run this command again to convert it.",
+            terms="MetaShift (Liang & Zou, 2022; https://github.com/Weixin-Liang/MetaShift, MIT). The images come "
+            "from Visual Genome (CC BY 4.0); the cat/dog subset and its split come from SubpopBench (MIT).",
+        ),
+    ]
+}
 
 
 # ---------------------------------------------------------------------------------------- actions
 
-def check(name: str, root: str | Path, expect: dict[str, Any] | None = None) -> list[str]:
+
+def check(
+    name: str, root: str | Path, expect: dict[str, Any] | None = None
+) -> list[str]:
     """Problems with ``<root>/<recipe.folder>`` for target ``name``; [] when the loader accepts it."""
     r = RECIPES[name]
     return r.check(Path(root) / r.folder, {**r.expect, **(expect or {})})
@@ -368,20 +536,29 @@ def fetch(archive: Archive, root: Path) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     tmp, h, done = path.with_name(path.name + ".part"), hashlib.sha256(), 0
     print(f"  downloading {archive.url}")
-    with urllib.request.urlopen(urllib.request.Request(archive.url, headers=_UA)) as r, open(tmp, "wb") as f:
+    with (
+        urllib.request.urlopen(urllib.request.Request(archive.url, headers=_UA)) as r,
+        open(tmp, "wb") as f,
+    ):
         total = int(r.headers.get("Content-Length") or 0)
         while chunk := r.read(1 << 22):
             f.write(chunk)
             h.update(chunk)
             done += len(chunk)
             if total and sys.stderr.isatty():
-                print(f"\r  {done / 2**20:.0f} / {total / 2**20:.0f} MiB", end="", file=sys.stderr)
+                print(
+                    f"\r  {done / 2**20:.0f} / {total / 2**20:.0f} MiB",
+                    end="",
+                    file=sys.stderr,
+                )
     if total and sys.stderr.isatty():
         print(file=sys.stderr)
     if h.hexdigest() != archive.sha256:
         tmp.unlink()
-        raise RuntimeError(f"checksum mismatch for {archive.url}: got {h.hexdigest()}, expected "
-                           f"{archive.sha256}. Retry; if it persists, the file changed upstream: open an issue.")
+        raise RuntimeError(
+            f"checksum mismatch for {archive.url}: got {h.hexdigest()}, expected "
+            f"{archive.sha256}. Retry; if it persists, the file changed upstream: open an issue."
+        )
     tmp.replace(path)
     return path
 
@@ -391,7 +568,9 @@ def extract(archive: Archive, path: Path, root: Path) -> None:
     dest.mkdir(parents=True, exist_ok=True)
     print(f"  extracting {path.name} into {dest}")
     with tarfile.open(path) as t:
-        if hasattr(tarfile, "data_filter"):  # refuses absolute paths and links out of dest
+        if hasattr(
+            tarfile, "data_filter"
+        ):  # refuses absolute paths and links out of dest
             t.extractall(dest, filter="data")
         else:
             t.extractall(dest)
@@ -399,7 +578,9 @@ def extract(archive: Archive, path: Path, root: Path) -> None:
         (dest / archive.rename[0]).rename(dest / archive.rename[1])
 
 
-def prepare(name: str, root: str | Path, expect: dict[str, Any] | None = None) -> list[str]:
+def prepare(
+    name: str, root: str | Path, expect: dict[str, Any] | None = None
+) -> list[str]:
     """Bring ``<root>/<recipe.folder>`` into the loader's layout; return the problems that remain.
 
     Skips a folder that already passes the check and refuses to touch one that exists but fails it.
@@ -421,8 +602,13 @@ def prepare(name: str, root: str | Path, expect: dict[str, Any] | None = None) -
             print("  " + r.manual.format(root=root).replace("\n", "\n  "))
         return check(name, root, expect)
     if folder.exists():
-        return [(f"{folder} exists but fails the check; prepare never overwrites it. Fix it with the "
-                 "messages below, or move it away and run prepare again."), *problems]
+        return [
+            (
+                f"{folder} exists but fails the check; prepare never overwrites it. Fix it with the "
+                "messages below, or move it away and run prepare again."
+            ),
+            *problems,
+        ]
     for a in r.archives:
         extract(a, fetch(a, root), root)
     return check(name, root, expect)

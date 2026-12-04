@@ -22,8 +22,14 @@ class ClaudeClient:
     Anthropic client.
     """
 
-    def __init__(self, model: str = DEFAULT_MODEL, effort: str = "medium", max_tokens: int = 4000,
-                 cache_dir: str | Path | None = None, client: Any = None):
+    def __init__(
+        self,
+        model: str = DEFAULT_MODEL,
+        effort: str = "medium",
+        max_tokens: int = 4000,
+        cache_dir: str | Path | None = None,
+        client: Any = None,
+    ):
         if client is None:
             import anthropic
 
@@ -32,10 +38,20 @@ class ClaudeClient:
         self.model, self.effort, self.max_tokens = model, effort, max_tokens
         self.cache = JsonCache(cache_dir) if cache_dir else None
 
-    def cache_key(self, prompt: str, images: list[str] | None = None, system: str | None = None) -> dict[str, Any]:
-        return {"model": self.model, "effort": self.effort, "prompt": prompt, "images": images or [], "system": system}
+    def cache_key(
+        self, prompt: str, images: list[str] | None = None, system: str | None = None
+    ) -> dict[str, Any]:
+        return {
+            "model": self.model,
+            "effort": self.effort,
+            "prompt": prompt,
+            "images": images or [],
+            "system": system,
+        }
 
-    def complete(self, prompt: str, images: list[str] | None = None, system: str | None = None) -> str:
+    def complete(
+        self, prompt: str, images: list[str] | None = None, system: str | None = None
+    ) -> str:
         key = self.cache_key(prompt, images, system)
         if self.cache and (hit := self.cache.get(key)) is not None:
             return hit
@@ -44,11 +60,22 @@ class ClaudeClient:
         for path in images or []:
             media_type = mimetypes.guess_type(path)[0] or "image/jpeg"
             data = base64.standard_b64encode(Path(path).read_bytes()).decode("utf-8")
-            content.append({"type": "image", "source": {"type": "base64", "media_type": media_type, "data": data}})
+            content.append(
+                {
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": media_type,
+                        "data": data,
+                    },
+                }
+            )
         content.append({"type": "text", "text": prompt})
 
         kwargs = {"system": system} if system else {}
-        with rng_preserved():  # the client's retry jitter must not shift the run's random draws
+        with (
+            rng_preserved()
+        ):  # the client's retry jitter must not shift the run's random draws
             response = self.client.beta.messages.create(
                 model=self.model,
                 max_tokens=self.max_tokens,
@@ -59,10 +86,14 @@ class ClaudeClient:
                 **kwargs,
             )
         if response.stop_reason == "refusal":
-            raise RuntimeError(f"Concept discovery request was refused: {response.stop_details}")
+            raise RuntimeError(
+                f"Concept discovery request was refused: {response.stop_details}"
+            )
         if response.stop_reason == "max_tokens":
-            raise RuntimeError(f"Concept discovery response was cut off at max_tokens={self.max_tokens}; raise "
-                               f"`max_tokens` on the llm/vlm discovery stage (a partial list is not cached)")
+            raise RuntimeError(
+                f"Concept discovery response was cut off at max_tokens={self.max_tokens}; raise "
+                f"`max_tokens` on the llm/vlm discovery stage (a partial list is not cached)"
+            )
         text = "".join(b.text for b in response.content if b.type == "text")
         if self.cache:
             self.cache.set(key, text)

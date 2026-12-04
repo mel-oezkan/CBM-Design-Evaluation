@@ -28,12 +28,18 @@ import modal
 REPO = Path(__file__).resolve().parent.parent
 VOL = "/vol"
 WORK = "/root/work"  # cwd of cbm-eval: data/, .cache, runs/ and results/ as the configs expect
-CUB_URL = "https://data.caltech.edu/records/65de6-vp158/files/CUB_200_2011.tgz?download=1"
+CUB_URL = (
+    "https://data.caltech.edu/records/65de6-vp158/files/CUB_200_2011.tgz?download=1"
+)
 CUB_TGZ = f"{VOL}/data/CUB_200_2011.tgz"
 SPLIT_DIR = f"{VOL}/data/CUB_processed"  # Koh et al.'s Codalab bundle 0x5b9d528d2101418b87212db92fea6683
 WANDB_PROJECT = "cbm-koh2020-modular"
 ANCHORS = ("cub_koh2020_independent", "cub_koh2020_sequential", "cub_koh2020")
-FROZEN = ("cub_koh2020_frozen_independent", "cub_koh2020_frozen_sequential", "cub_koh2020_frozen")
+FROZEN = (
+    "cub_koh2020_frozen_independent",
+    "cub_koh2020_frozen_sequential",
+    "cub_koh2020_frozen",
+)
 FINETUNE_GPU = "A100-40GB"
 FEATURE_GPU = "A100-40GB"  # feature extraction is bound by JPEG decoding on its 16 CPUs
 
@@ -41,7 +47,15 @@ app = modal.App("cbm-koh2020-modular")
 vol = modal.Volume.from_name("cbm-koh2020", create_if_missing=True)
 image = (
     modal.Image.debian_slim(python_version="3.12")
-    .uv_pip_install("torch==2.8.0", "torchvision==0.23.0", "numpy", "pandas", "pyyaml", "pillow", "wandb")
+    .uv_pip_install(
+        "torch==2.8.0",
+        "torchvision==0.23.0",
+        "numpy",
+        "pandas",
+        "pyyaml",
+        "pillow",
+        "wandb",
+    )
     .add_local_python_source("cbm_eval")
     .add_local_dir(REPO / "configs", f"{WORK}/configs")
 )
@@ -59,15 +73,21 @@ def _prepare_workdir() -> None:
     data.mkdir(parents=True, exist_ok=True)
     if not Path(CUB_TGZ).exists():
         Path(CUB_TGZ).parent.mkdir(parents=True, exist_ok=True)
-        req = urllib.request.Request(CUB_URL, headers={"User-Agent": "Mozilla/5.0"})  # urllib's UA gets a 403
+        req = urllib.request.Request(
+            CUB_URL, headers={"User-Agent": "Mozilla/5.0"}
+        )  # urllib's UA gets a 403
         with urllib.request.urlopen(req) as r, open(CUB_TGZ, "wb") as f:
             shutil.copyfileobj(r, f, length=1 << 22)
         vol.commit()
     if not (data / "CUB_200_2011" / "images.txt").exists():
         with tarfile.open(CUB_TGZ) as t:
             t.extractall(data)
-    links = {data / "CUB_processed": Path(SPLIT_DIR), Path(WORK, ".cache"): Path(VOL, "cache"),
-             Path(WORK, "runs"): Path(VOL, "runs"), Path(WORK, "results"): Path(VOL, "results")}
+    links = {
+        data / "CUB_processed": Path(SPLIT_DIR),
+        Path(WORK, ".cache"): Path(VOL, "cache"),
+        Path(WORK, "runs"): Path(VOL, "runs"),
+        Path(WORK, "results"): Path(VOL, "results"),
+    }
     for link, target in links.items():
         target.mkdir(parents=True, exist_ok=True)
         if not link.exists():
@@ -76,17 +96,33 @@ def _prepare_workdir() -> None:
 
 
 def _rows(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+    return (
+        [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+        if path.exists()
+        else []
+    )
 
 
 def _summary(rows: list[dict]) -> list[dict]:
-    return [{k: row.get(k) for k in ("name", "run_id", "seed", "status")} |
-            {m: row.get("metric", {}).get(m) for m in ("shift.test.acc", "concepts.test.concept_error")}
-            for row in rows]
+    return [
+        {k: row.get(k) for k in ("name", "run_id", "seed", "status")}
+        | {
+            m: row.get("metric", {}).get(m)
+            for m in ("shift.test.acc", "concepts.test.concept_error")
+        }
+        for row in rows
+    ]
 
 
-@app.function(image=image, volumes={VOL: vol}, gpu=FINETUNE_GPU, cpu=16, memory=32768, timeout=24 * 3600,
-              secrets=secrets)
+@app.function(
+    image=image,
+    volumes={VOL: vol},
+    gpu=FINETUNE_GPU,
+    cpu=16,
+    memory=32768,
+    timeout=24 * 3600,
+    secrets=secrets,
+)
 def run_anchor(anchor: str, seed: int, overrides: list[str]) -> list[dict]:
     from cbm_eval.cli import main as cbm_eval
 
@@ -95,8 +131,22 @@ def run_anchor(anchor: str, seed: int, overrides: list[str]) -> list[dict]:
     results = Path(f"results/finetune/{tag}.jsonl")
     results.parent.mkdir(parents=True, exist_ok=True)
     try:
-        cbm_eval(["-v", "run", f"configs/anchors/{anchor}.yaml", "--seeds", str(seed),
-                  "--wandb", WANDB_PROJECT, "--wandb-group", anchor, "--set", f"paths.results={results}", *overrides])
+        cbm_eval(
+            [
+                "-v",
+                "run",
+                f"configs/anchors/{anchor}.yaml",
+                "--seeds",
+                str(seed),
+                "--wandb",
+                WANDB_PROJECT,
+                "--wandb-group",
+                anchor,
+                "--set",
+                f"paths.results={results}",
+                *overrides,
+            ]
+        )
     finally:
         vol.commit()
     return _summary(_rows(results))
@@ -106,11 +156,22 @@ def _frozen_configs(only_anchors: bool, seeds: list[int]) -> list[dict]:
     """Every (config, seed) of the frozen arm as config dicts: the anchors, plus their ablations."""
     from cbm_eval.config import load_ablation, load_config
 
-    cfgs = [load_config(REPO / "configs" / "anchors" / f"{a}.yaml").with_overrides({"seed": s})
-            for a in FROZEN for s in seeds]
+    cfgs = [
+        load_config(REPO / "configs" / "anchors" / f"{a}.yaml").with_overrides(
+            {"seed": s}
+        )
+        for a in FROZEN
+        for s in seeds
+    ]
     if not only_anchors:
-        cfgs += [c for a in FROZEN for c in load_ablation(REPO / "configs" / "ablations" / f"{a}.yaml").expand()
-                 if c.seed in seeds]
+        cfgs += [
+            c
+            for a in FROZEN
+            for c in load_ablation(
+                REPO / "configs" / "ablations" / f"{a}.yaml"
+            ).expand()
+            if c.seed in seeds
+        ]
     unique = {(c.run_id, c.seed): c for c in cfgs}
     return [c.to_dict() for c in unique.values()]
 
@@ -122,13 +183,26 @@ def _feature_groups(cfgs: list[dict]) -> list[dict]:
     groups = {}
     for d in cfgs:
         aug = d["stages"]["training"].get("augment")
-        key = json.dumps([d["dataset"], d["backbone"], aug and {k: aug.get(k) for k in ("views", "seed")}],
-                         sort_keys=True)
+        key = json.dumps(
+            [
+                d["dataset"],
+                d["backbone"],
+                aug and {k: aug.get(k) for k in ("views", "seed")},
+            ],
+            sort_keys=True,
+        )
         groups.setdefault(hashlib.sha1(key.encode()).hexdigest(), d)
     return list(groups.values())
 
 
-@app.function(image=image, volumes={VOL: vol}, gpu=FEATURE_GPU, cpu=16, memory=65536, timeout=6 * 3600)
+@app.function(
+    image=image,
+    volumes={VOL: vol},
+    gpu=FEATURE_GPU,
+    cpu=16,
+    memory=65536,
+    timeout=6 * 3600,
+)
 def frozen_features(cfg: dict) -> str:
     """Extract and cache the clean features of every split and the augmented views the training reads."""
     from cbm_eval.config import ExperimentConfig
@@ -143,13 +217,22 @@ def frozen_features(cfg: dict) -> str:
     training = builder.training
     if training.augment is not None:
         for split in ("train", "val"):
-            training._views(ctx, split)  # what fit() reads: train, and val when a phase trains on it
+            training._views(
+                ctx, split
+            )  # what fit() reads: train, and val when a phase trains on it
             vol.commit()
     return f"{cfg['dataset']} {cfg['backbone']} {training.augment}"
 
 
-@app.function(image=image, volumes={VOL: vol}, cpu=4, memory=24576, timeout=6 * 3600, secrets=secrets,
-              retries=1)
+@app.function(
+    image=image,
+    volumes={VOL: vol},
+    cpu=4,
+    memory=24576,
+    timeout=6 * 3600,
+    secrets=secrets,
+    retries=1,
+)
 def frozen_run(cfg: dict) -> list[dict]:
     from cbm_eval.config import ExperimentConfig
     from cbm_eval.pipeline import run
@@ -162,9 +245,15 @@ def frozen_run(cfg: dict) -> list[dict]:
     if results.exists():
         return []
     results.parent.mkdir(parents=True, exist_ok=True)
-    tmp = Path(f"/tmp/{results.name}")  # moved onto the volume only once the run is complete
+    tmp = Path(
+        f"/tmp/{results.name}"
+    )  # moved onto the volume only once the run is complete
     try:
-        run(c, ResultsStore(tmp), tracker=WandbTracker(WANDB_PROJECT, group=c.tags.get("ablation", c.name)))
+        run(
+            c,
+            ResultsStore(tmp),
+            tracker=WandbTracker(WANDB_PROJECT, group=c.tags.get("ablation", c.name)),
+        )
         results.write_text(tmp.read_text())
     finally:
         vol.commit()
@@ -172,7 +261,9 @@ def frozen_run(cfg: dict) -> list[dict]:
 
 
 @app.local_entrypoint()
-def anchors(anchors: str = ",".join(ANCHORS), seeds: str = "1,2,3", overrides: str = ""):
+def anchors(
+    anchors: str = ",".join(ANCHORS), seeds: str = "1,2,3", overrides: str = ""
+):
     """``--overrides`` takes space-separated dotted overrides, e.g. ``stages.training.finetune.epochs=2``.
     Each (anchor, seed) is spawned, so with ``modal run --detach`` the launching machine may disconnect;
     follow with ``modal app logs`` and collect with ``fetch --arm finetune``."""
@@ -203,10 +294,22 @@ def fetch(arm: str = "frozen"):
     lines = []
     for entry in vol.listdir("results", recursive=True):
         path = entry.path
-        if not path.endswith(".jsonl") or "old_driver" in path or (arm == "frozen") != path.startswith("results/frozen/"):
+        if (
+            not path.endswith(".jsonl")
+            or "old_driver" in path
+            or (arm == "frozen") != path.startswith("results/frozen/")
+        ):
             continue
-        lines += [line for line in b"".join(vol.read_file(path)).decode().splitlines() if line.strip()]
-    local = REPO / "results" / ("cub_koh2020_frozen.jsonl" if arm == "frozen" else "cub_koh2020.jsonl")
+        lines += [
+            line
+            for line in b"".join(vol.read_file(path)).decode().splitlines()
+            if line.strip()
+        ]
+    local = (
+        REPO
+        / "results"
+        / ("cub_koh2020_frozen.jsonl" if arm == "frozen" else "cub_koh2020.jsonl")
+    )
     local.parent.mkdir(parents=True, exist_ok=True)
     local.write_text("\n".join(lines) + "\n")
     print(f"{len(lines)} rows -> {local}")

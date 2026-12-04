@@ -44,19 +44,31 @@ CONCEPT_LOSSES = ("auto", "mse", "bce", "cosine")
 SELECTIONS = ("val_loss", "val_acc", "train_acc")
 
 
-def concept_loss(layer: ConceptLayer, x: torch.Tensor, targets: torch.Tensor, bag: Bag | None = None,
-                 kind: str = "auto") -> torch.Tensor:
+def concept_loss(
+    layer: ConceptLayer,
+    x: torch.Tensor,
+    targets: torch.Tensor,
+    bag: Bag | None = None,
+    kind: str = "auto",
+) -> torch.Tensor:
     """Mean concept loss over images, or over the real instances of a bag.
 
     ``kind``: ``auto`` (BCE for binary targets, else MSE), ``mse``, ``bce``, or ``cosine``
     (1 - cosine between each concept vector and its target vector, as in SEG-MIL-CBM).
     Image-level (N, K) targets on a bag supervise the max over instances (standard MIL).
     """
-    return concept_loss_from_logits(layer.concept_logits(x), targets, bag, kind, layer.target_type)
+    return concept_loss_from_logits(
+        layer.concept_logits(x), targets, bag, kind, layer.target_type
+    )
 
 
-def concept_loss_from_logits(logits: torch.Tensor, targets: torch.Tensor, bag: Bag | None = None,
-                             kind: str = "auto", target_type: str | None = None) -> torch.Tensor:
+def concept_loss_from_logits(
+    logits: torch.Tensor,
+    targets: torch.Tensor,
+    bag: Bag | None = None,
+    kind: str = "auto",
+    target_type: str | None = None,
+) -> torch.Tensor:
     """``concept_loss`` of concept logits (N, K) or (N, M, K) that are already computed."""
     if logits.dim() == 3 and targets.dim() == 2:
         logits = bag.max(logits) if bag is not None else logits.amax(1)
@@ -64,7 +76,9 @@ def concept_loss_from_logits(logits: torch.Tensor, targets: torch.Tensor, bag: B
     if kind == "auto":
         kind = "bce" if target_type == "binary" else "mse"
     if kind == "bce":
-        per = F.binary_cross_entropy_with_logits(logits, targets, reduction="none").mean(-1)
+        per = F.binary_cross_entropy_with_logits(
+            logits, targets, reduction="none"
+        ).mean(-1)
     elif kind == "mse":
         per = (logits - targets).pow(2).mean(-1)
     elif kind == "cosine":
@@ -108,8 +122,12 @@ class Batch:
         return len(self.y)
 
     def _map(self, fn) -> "Batch":
-        return Batch(**{f.name: None if (v := getattr(self, f.name)) is None else fn(v)
-                        for f in dataclasses.fields(self)})
+        return Batch(
+            **{
+                f.name: None if (v := getattr(self, f.name)) is None else fn(v)
+                for f in dataclasses.fields(self)
+            }
+        )
 
     def __getitem__(self, idx) -> "Batch":
         return self._map(lambda v: v[idx])
@@ -121,29 +139,46 @@ class Batch:
     def cat(a: "Batch", b: "Batch") -> "Batch":
         """Two splits as one, e.g. train + val when training on both."""
         if a.bag is not None or b.bag is not None:
-            raise ValueError("`train_on_val` does not support instance bags; remove `instances:` or set "
-                             "`stages.training.train_on_val` / `concept_train_on_val` to false")
-        return Batch(**{f.name: None if (u := getattr(a, f.name)) is None else torch.cat([u, getattr(b, f.name)])
-                        for f in dataclasses.fields(a)})
+            raise ValueError(
+                "`train_on_val` does not support instance bags; remove `instances:` or set "
+                "`stages.training.train_on_val` / `concept_train_on_val` to false"
+            )
+        return Batch(
+            **{
+                f.name: None
+                if (u := getattr(a, f.name)) is None
+                else torch.cat([u, getattr(b, f.name)])
+                for f in dataclasses.fields(a)
+            }
+        )
 
     def normalized(self, layer: ConceptLayer) -> torch.Tensor:
         """The features through ``layer.normalize``: ``xn`` if precomputed, else computed now."""
         return self.xn if self.xn is not None else layer.normalize(self.x)
 
-    def concept_logits(self, layer: ConceptLayer, xn: torch.Tensor | None = None) -> torch.Tensor:
+    def concept_logits(
+        self, layer: ConceptLayer, xn: torch.Tensor | None = None
+    ) -> torch.Tensor:
         """``layer``'s concept logits (N, K) or (N, M, K), from ``xn`` if the caller already normalized the
         features. On a zero-padded bag only the real instances are computed (the padding stays 0)."""
         xn = self.xn if xn is None else xn
         if self.bag is not None and self.bag.padded:
-            return self.bag.on_rows(layer.concept_logits, self.x) if xn is None else \
-                self.bag.on_rows(layer.logits_from_normalized, xn)
-        return layer.logits_from_normalized(self.normalized(layer) if xn is None else xn)
+            return (
+                self.bag.on_rows(layer.concept_logits, self.x)
+                if xn is None
+                else self.bag.on_rows(layer.logits_from_normalized, xn)
+            )
+        return layer.logits_from_normalized(
+            self.normalized(layer) if xn is None else xn
+        )
 
     def view(self, layer: ConceptLayer, g: torch.Generator) -> "Batch":
         """One augmented view per image, drawn with ``g``, as ``x`` (and ``xn``); ``self`` without views."""
         if self.views is None:
             return self
-        pick = torch.randint(self.views.shape[1], (len(self),), generator=g).to(self.views.device)
+        pick = torch.randint(self.views.shape[1], (len(self),), generator=g).to(
+            self.views.device
+        )
         x = self.views[torch.arange(len(self), device=self.views.device), pick].float()
         return dataclasses.replace(self, x=x, xn=layer.normalize(x), views=None)
 
@@ -165,7 +200,12 @@ class OptimizerSpec:
 
     def build(self, params: list[nn.Parameter]) -> torch.optim.Optimizer:
         if self.kind == "sgd":
-            return torch.optim.SGD(params, lr=self.lr, momentum=self.momentum, weight_decay=self.weight_decay)
+            return torch.optim.SGD(
+                params,
+                lr=self.lr,
+                momentum=self.momentum,
+                weight_decay=self.weight_decay,
+            )
         return torch.optim.Adam(params, lr=self.lr, weight_decay=self.weight_decay)
 
 
@@ -189,14 +229,31 @@ class _Selection:
     accuracies improve when strictly higher (as Koh et al.'s ``best_val_acc < acc``). ``log`` (e.g.
     ``History.phase``) receives every epoch's numbers and whether it is the best so far."""
 
-    def __init__(self, select: str, patience: int, modules: list[nn.Module], to_cpu: bool = False,
-                 log: Callable[..., None] | None = None):
-        self.select, self.patience, self.modules, self.to_cpu, self.log = select, patience, modules, to_cpu, log
+    def __init__(
+        self,
+        select: str,
+        patience: int,
+        modules: list[nn.Module],
+        to_cpu: bool = False,
+        log: Callable[..., None] | None = None,
+    ):
+        self.select, self.patience, self.modules, self.to_cpu, self.log = (
+            select,
+            patience,
+            modules,
+            to_cpu,
+            log,
+        )
         self.best = float("inf") if select == "val_loss" else float("-inf")
         self.state, self.bad, self.best_epoch, self.val_loss = None, 0, 0, float("nan")
 
-    def update(self, epoch: int, train_acc: float | None, val: tuple[float, float | None] | None,
-               **extra: float) -> bool:
+    def update(
+        self,
+        epoch: int,
+        train_acc: float | None,
+        val: tuple[float, float | None] | None,
+        **extra: float,
+    ) -> bool:
         """Record an epoch's running training accuracy and (validation loss, accuracy); True to stop.
         ``extra`` (training loss, seconds, learning rates) only goes to ``log``."""
         val_loss, val_acc = val if val is not None else (float("nan"), None)
@@ -206,12 +263,27 @@ class _Selection:
             score = train_acc if self.select == "train_acc" else val_acc
             better = score > self.best
         if self.log is not None:
-            self.log(epoch=epoch, train_acc=train_acc, val_loss=None if val is None else val_loss, val_acc=val_acc,
-                     best=bool(better), **extra)
+            self.log(
+                epoch=epoch,
+                train_acc=train_acc,
+                val_loss=None if val is None else val_loss,
+                val_acc=val_acc,
+                best=bool(better),
+                **extra,
+            )
         if better:
-            self.best, self.bad, self.best_epoch, self.val_loss = score, 0, epoch, val_loss
-            self.state = [{k: t.detach().cpu().clone() for k, t in m.state_dict().items()} if self.to_cpu
-                          else copy.deepcopy(m.state_dict()) for m in self.modules]
+            self.best, self.bad, self.best_epoch, self.val_loss = (
+                score,
+                0,
+                epoch,
+                val_loss,
+            )
+            self.state = [
+                {k: t.detach().cpu().clone() for k, t in m.state_dict().items()}
+                if self.to_cpu
+                else copy.deepcopy(m.state_dict())
+                for m in self.modules
+            ]
             return False
         self.bad += 1
         return self.bad >= self.patience
@@ -221,8 +293,11 @@ class _Selection:
         if self.state is not None:
             for m, s in zip(self.modules, self.state):
                 m.load_state_dict(s)
-        out = {"epochs": epoch, "val_loss": self.best if self.select == "val_loss" else self.val_loss,
-               "best_epoch": self.best_epoch}
+        out = {
+            "epochs": epoch,
+            "val_loss": self.best if self.select == "val_loss" else self.val_loss,
+            "best_epoch": self.best_epoch,
+        }
         return out if self.select == "val_loss" else out | {self.select: self.best}
 
 
@@ -235,18 +310,31 @@ def _lr(opt: torch.optim.Optimizer) -> float:
     return opt.param_groups[0]["lr"]
 
 
-def optimize(groups: list[ParamGroup], modules: list[nn.Module], n: int,
-             train_step: Callable[[torch.Tensor], Step], val_step: Callable[[], Step] | None,
-             epochs: int, batch_size: int, patience: int, seed: int,
-             after_step: Callable[[], None] | None = None, select: str = "val_loss",
-             drop_last: bool = False, log: Callable[..., None] | None = None) -> dict[str, float]:
+def optimize(
+    groups: list[ParamGroup],
+    modules: list[nn.Module],
+    n: int,
+    train_step: Callable[[torch.Tensor], Step],
+    val_step: Callable[[], Step] | None,
+    epochs: int,
+    batch_size: int,
+    patience: int,
+    seed: int,
+    after_step: Callable[[], None] | None = None,
+    select: str = "val_loss",
+    drop_last: bool = False,
+    log: Callable[..., None] | None = None,
+) -> dict[str, float]:
     """Minibatch training over ``n`` examples (``train_step(idx)``), with model selection by ``select``
     (``val_step()`` on the validation split; None when it is trained on too); restores the best
     weights. ``drop_last`` skips each epoch's last, incomplete minibatch. ``log`` receives each
     epoch's numbers (see ``_Selection``)."""
     opts = _optimizers(groups)
     if not opts:
-        return {"epochs": 0, "val_loss": float(val_step()[0]) if val_step is not None else float("nan")}
+        return {
+            "epochs": 0,
+            "val_loss": float(val_step()[0]) if val_step is not None else float("nan"),
+        }
     g = torch.Generator().manual_seed(seed)
     sel = _Selection(select, patience, modules, log=log)
     epoch = 0
@@ -260,7 +348,10 @@ def optimize(groups: list[ParamGroup], modules: list[nn.Module], n: int,
         correct, seen, loss_sum, n_seen = 0.0, 0, torch.zeros(()), 0
         for idx in batches:
             loss, acc = train_step(idx)
-            loss_sum, n_seen = loss_sum.to(loss.device) + loss.detach() * len(idx), n_seen + len(idx)
+            loss_sum, n_seen = (
+                loss_sum.to(loss.device) + loss.detach() * len(idx),
+                n_seen + len(idx),
+            )
             for opt in opts:
                 opt.zero_grad()
             loss.backward()
@@ -273,9 +364,19 @@ def optimize(groups: list[ParamGroup], modules: list[nn.Module], n: int,
         for m in modules:
             m.eval()
         with torch.no_grad():
-            val = None if val_step is None else tuple(None if v is None else float(v) for v in val_step())
-        if sel.update(epoch, correct / seen if seen else None, val, train_loss=float(loss_sum) / max(n_seen, 1),
-                      lr=_lr(opts[0]), seconds=time.perf_counter() - start):
+            val = (
+                None
+                if val_step is None
+                else tuple(None if v is None else float(v) for v in val_step())
+            )
+        if sel.update(
+            epoch,
+            correct / seen if seen else None,
+            val,
+            train_loss=float(loss_sum) / max(n_seen, 1),
+            lr=_lr(opts[0]),
+            seconds=time.perf_counter() - start,
+        ):
             break
     return sel.finish(epoch)
 
@@ -307,10 +408,14 @@ class Finetune:
 
     def __post_init__(self):
         if self.optimizer not in OPTIMIZERS:
-            raise ValueError(f"Unknown finetune optimizer '{self.optimizer}' (use 'sgd' or 'adam')")
+            raise ValueError(
+                f"Unknown finetune optimizer '{self.optimizer}' (use 'sgd' or 'adam')"
+            )
 
     def make_optimizer(self, params) -> torch.optim.Optimizer:
-        return OptimizerSpec(self.optimizer, self.lr, self.momentum, self.weight_decay).build(params)
+        return OptimizerSpec(
+            self.optimizer, self.lr, self.momentum, self.weight_decay
+        ).build(params)
 
 
 @dataclass(frozen=True)
@@ -332,7 +437,9 @@ class Aux:
 
     def __post_init__(self):
         if self.weight <= 0:
-            raise ValueError("`stages.training.aux.weight` must be positive; remove `aux:` to train without it")
+            raise ValueError(
+                "`stages.training.aux.weight` must be positive; remove `aux:` to train without it"
+            )
 
 
 class _AuxHead(nn.Module):
@@ -346,7 +453,9 @@ class _AuxHead(nn.Module):
         self.register_buffer("x_mean", torch.zeros(in_dim))
         self.register_buffer("x_std", torch.ones(in_dim))
         if init_std is not None:
-            nn.init.trunc_normal_(self.linear.weight, std=init_std, a=-2 * init_std, b=2 * init_std)
+            nn.init.trunc_normal_(
+                self.linear.weight, std=init_std, a=-2 * init_std, b=2 * init_std
+            )
 
     def fit_input_stats(self, xa: torch.Tensor) -> None:
         self.x_mean.copy_(xa.mean(0))
@@ -400,25 +509,63 @@ class _ImageFeed:
     With ``on_val`` the training batches draw from train + val (Koh et al.'s retraining), and
     ``optimize_images`` validates on nothing."""
 
-    def __init__(self, ctx, aligned: AlignedConcepts, encoder: nn.Module, spec: Finetune, device, seed: int,
-                 aux: bool = False, on_val: bool = False):
-        self.encoder, self.spec, self.device, self.aux, self.on_val = encoder, spec, device, aux, on_val
+    def __init__(
+        self,
+        ctx,
+        aligned: AlignedConcepts,
+        encoder: nn.Module,
+        spec: Finetune,
+        device,
+        seed: int,
+        aux: bool = False,
+        on_val: bool = False,
+    ):
+        self.encoder, self.spec, self.device, self.aux, self.on_val = (
+            encoder,
+            spec,
+            device,
+            aux,
+            on_val,
+        )
         self.labels = {s: ctx.split(s).labels for s in ("train", "val")}
         self.targets = {s: aligned.targets(s) for s in ("train", "val")}
         fit, fit_split = ctx.image_split("train", augment=spec.augment), "train"
-        if on_val:  # val items follow the train items, so their indices continue after them
-            fit = ConcatDataset([fit, _Offset(ctx.image_split("val", augment=spec.augment), len(fit))])
+        if (
+            on_val
+        ):  # val items follow the train items, so their indices continue after them
+            fit = ConcatDataset(
+                [fit, _Offset(ctx.image_split("val", augment=spec.augment), len(fit))]
+            )
             fit_split = "train+val"
-            self.labels[fit_split] = torch.cat([self.labels["train"], self.labels["val"]])
+            self.labels[fit_split] = torch.cat(
+                [self.labels["train"], self.labels["val"]]
+            )
             t = self.targets["train"]
-            self.targets[fit_split] = None if t is None else torch.cat([t, self.targets["val"]])
+            self.targets[fit_split] = (
+                None if t is None else torch.cat([t, self.targets["val"]])
+            )
         g = torch.Generator().manual_seed(seed)
         pin = device.type == "cuda"
-        ordered = lambda split: DataLoader(ctx.image_split(split), batch_size=2 * spec.batch_size, shuffle=False,
-                                           num_workers=spec.num_workers, pin_memory=pin)
+        ordered = lambda split: DataLoader(
+            ctx.image_split(split),
+            batch_size=2 * spec.batch_size,
+            shuffle=False,
+            num_workers=spec.num_workers,
+            pin_memory=pin,
+        )
         self.loaders = {  # name -> (loader, split of its labels); "train": augmented, shuffled training batches
-            "train": (DataLoader(fit, batch_size=spec.batch_size, shuffle=True, drop_last=True, generator=g,
-                                 num_workers=spec.num_workers, pin_memory=pin), fit_split),
+            "train": (
+                DataLoader(
+                    fit,
+                    batch_size=spec.batch_size,
+                    shuffle=True,
+                    drop_last=True,
+                    generator=g,
+                    num_workers=spec.num_workers,
+                    pin_memory=pin,
+                ),
+                fit_split,
+            ),
             "val": (ordered("val"), "val"),
             "train_ordered": (ordered("train"), "train"),
         }
@@ -436,20 +583,32 @@ class _ImageFeed:
                 xa = xa.float()
             else:
                 x, xa = self.encoder(images), None
-            yield Batch(x.float(), self.labels[split][idx].to(self.device),
-                        None if t is None else t[idx].to(self.device), xa=xa)
+            yield Batch(
+                x.float(),
+                self.labels[split][idx].to(self.device),
+                None if t is None else t[idx].to(self.device),
+                xa=xa,
+            )
 
     @torch.no_grad()
     def encode(self, split: str) -> Batch:
         """The whole split, in order, under the eval-mode encoder (for fitting a head on fixed features)."""
         self.encoder.eval()
-        x = torch.cat([b.x for b in self.batches("train_ordered" if split == "train" else split)])
+        x = torch.cat(
+            [b.x for b in self.batches("train_ordered" if split == "train" else split)]
+        )
         t = self.targets[split]
-        return Batch(x, self.labels[split].to(self.device), None if t is None else t.to(self.device))
+        return Batch(
+            x,
+            self.labels[split].to(self.device),
+            None if t is None else t.to(self.device),
+        )
 
 
 @torch.no_grad()
-def _validate(feed: _ImageFeed, val_step: Callable[[Batch], Step]) -> tuple[float, float | None]:
+def _validate(
+    feed: _ImageFeed, val_step: Callable[[Batch], Step]
+) -> tuple[float, float | None]:
     """(loss, accuracy or None) of ``val_step`` over the validation images."""
     total, hits, n, has_acc = 0.0, 0.0, 0, False
     for b in feed.batches("val"):
@@ -460,10 +619,16 @@ def _validate(feed: _ImageFeed, val_step: Callable[[Batch], Step]) -> tuple[floa
     return total / max(n, 1), hits / max(n, 1) if has_acc else None
 
 
-def optimize_images(groups: list[ParamGroup], modules: list[nn.Module], feed: _ImageFeed,
-                    train_step: Callable[[Batch], Step], val_step: Callable[[Batch], Step],
-                    after_step: Callable[[], None] | None = None, select: str = "val_loss",
-                    log: Callable[..., None] | None = None) -> dict[str, float]:
+def optimize_images(
+    groups: list[ParamGroup],
+    modules: list[nn.Module],
+    feed: _ImageFeed,
+    train_step: Callable[[Batch], Step],
+    val_step: Callable[[Batch], Step],
+    after_step: Callable[[], None] | None = None,
+    select: str = "val_loss",
+    log: Callable[..., None] | None = None,
+) -> dict[str, float]:
     """``optimize`` over image batches, with the encoder fine-tuned alongside ``modules``; without a
     validation step if the feed also trains on the validation images (``on_val``)."""
     spec, encoder = feed.spec, feed.encoder
@@ -482,7 +647,10 @@ def optimize_images(groups: list[ParamGroup], modules: list[nn.Module], feed: _I
         correct, seen, loss_sum, n_seen = 0.0, 0, torch.zeros(()), 0
         for b in feed.batches("train"):
             loss, acc = train_step(b)
-            loss_sum, n_seen = loss_sum.to(loss.device) + loss.detach() * len(b), n_seen + len(b)
+            loss_sum, n_seen = (
+                loss_sum.to(loss.device) + loss.detach() * len(b),
+                n_seen + len(b),
+            )
             for opt in opts + [enc_opt]:
                 opt.zero_grad()
             loss.backward()
@@ -495,8 +663,15 @@ def optimize_images(groups: list[ParamGroup], modules: list[nn.Module], feed: _I
         for m in modules:
             m.eval()
         val = None if feed.on_val else _validate(feed, val_step)
-        if sel.update(epoch, correct / seen if seen else None, val, train_loss=float(loss_sum) / max(n_seen, 1),
-                      lr=_lr(opts[0]) if opts else None, encoder_lr=_lr(enc_opt), seconds=time.perf_counter() - start):
+        if sel.update(
+            epoch,
+            correct / seen if seen else None,
+            val,
+            train_loss=float(loss_sum) / max(n_seen, 1),
+            lr=_lr(opts[0]) if opts else None,
+            encoder_lr=_lr(enc_opt),
+            seconds=time.perf_counter() - start,
+        ):
             break
     log = sel.finish(epoch)
     for m in modules:
@@ -520,51 +695,101 @@ class _Base(Training):
     the variant passes the auxiliary concepts through the head (``aux_reaches_head``, joint).
     """
 
-    aux_reaches_head: bool = False  # True if the auxiliary concepts also train the head (joint)
+    aux_reaches_head: bool = (
+        False  # True if the auxiliary concepts also train the head (joint)
+    )
 
-    def __init__(self, epochs: int = 200, concept_epochs: int | None = None, batch_size: int = 256,
-                 lr: float = 1e-3, patience: int = 10, concept_loss: str = "auto", device: str = "cpu",
-                 finetune: dict | None = None, optimizer: str = "adam", momentum: float = 0.0,
-                 weight_decay: float = 0.0, concept_lr: float | None = None,
-                 concept_weight_decay: float | None = None, select: str = "val_loss",
-                 concept_select: str | None = None, train_on_val: bool = False,
-                 concept_train_on_val: bool | None = None, drop_last: bool = False, augment: dict | None = None,
-                 aux: dict | None = None):
+    def __init__(
+        self,
+        epochs: int = 200,
+        concept_epochs: int | None = None,
+        batch_size: int = 256,
+        lr: float = 1e-3,
+        patience: int = 10,
+        concept_loss: str = "auto",
+        device: str = "cpu",
+        finetune: dict | None = None,
+        optimizer: str = "adam",
+        momentum: float = 0.0,
+        weight_decay: float = 0.0,
+        concept_lr: float | None = None,
+        concept_weight_decay: float | None = None,
+        select: str = "val_loss",
+        concept_select: str | None = None,
+        train_on_val: bool = False,
+        concept_train_on_val: bool | None = None,
+        drop_last: bool = False,
+        augment: dict | None = None,
+        aux: dict | None = None,
+    ):
         if concept_loss not in CONCEPT_LOSSES:
-            raise ValueError(f"Unknown concept loss '{concept_loss}' (use one of {CONCEPT_LOSSES})")
+            raise ValueError(
+                f"Unknown concept loss '{concept_loss}' (use one of {CONCEPT_LOSSES})"
+            )
         if optimizer not in OPTIMIZERS:
-            raise ValueError(f"Unknown optimizer '{optimizer}' in `stages.training.optimizer` (use one of {OPTIMIZERS})")
-        if momentum and optimizer != "sgd":  # would change the run_id without changing the run
-            raise ValueError("`stages.training.momentum` needs `stages.training.optimizer: sgd`")
-        for key, value in (("select", select), ("concept_select", concept_select or select)):
+            raise ValueError(
+                f"Unknown optimizer '{optimizer}' in `stages.training.optimizer` (use one of {OPTIMIZERS})"
+            )
+        if (
+            momentum and optimizer != "sgd"
+        ):  # would change the run_id without changing the run
+            raise ValueError(
+                "`stages.training.momentum` needs `stages.training.optimizer: sgd`"
+            )
+        for key, value in (
+            ("select", select),
+            ("concept_select", concept_select or select),
+        ):
             if value not in SELECTIONS:
-                raise ValueError(f"Unknown `stages.training.{key}` '{value}' (use one of {SELECTIONS})")
+                raise ValueError(
+                    f"Unknown `stages.training.{key}` '{value}' (use one of {SELECTIONS})"
+                )
         self.epochs, self.concept_epochs = epochs, concept_epochs or epochs
         self.batch_size, self.lr, self.patience = batch_size, lr, patience
-        self.optimizer, self.momentum, self.weight_decay = optimizer, momentum, weight_decay
+        self.optimizer, self.momentum, self.weight_decay = (
+            optimizer,
+            momentum,
+            weight_decay,
+        )
         self.concept_lr, self.concept_weight_decay = concept_lr, concept_weight_decay
         self.select, self.concept_select = select, concept_select or select
         self.train_on_val = train_on_val
-        self.concept_train_on_val = train_on_val if concept_train_on_val is None else concept_train_on_val
+        self.concept_train_on_val = (
+            train_on_val if concept_train_on_val is None else concept_train_on_val
+        )
         self.drop_last = drop_last
         self.concept_loss, self.device = concept_loss, device
-        self.finetune = Finetune(**finetune) if finetune else None  # unknown keys raise TypeError
+        self.finetune = (
+            Finetune(**finetune) if finetune else None
+        )  # unknown keys raise TypeError
         self.augment = Augment(**augment) if augment else None
-        self.aux = Aux(**aux) if aux is not None else None  # `aux: {}` means the defaults, not "off"
+        self.aux = (
+            Aux(**aux) if aux is not None else None
+        )  # `aux: {}` means the defaults, not "off"
         if self.aux is not None and self.finetune is None and not self.aux_reaches_head:
-            raise ValueError(f"`stages.training.aux` would only train a discarded auxiliary concept layer: on a frozen "
-                             f"backbone '{type(self).__name__}' training is unchanged by it. Add `finetune:` or "
-                             "remove `aux:`")
+            raise ValueError(
+                f"`stages.training.aux` would only train a discarded auxiliary concept layer: on a frozen "
+                f"backbone '{type(self).__name__}' training is unchanged by it. Add `finetune:` or "
+                "remove `aux:`"
+            )
         if self.aux is not None and self.augment is not None:
-            raise ValueError("`stages.training.aux` reads the auxiliary tap of the clean images, but `augment:` trains "
-                             "on augmented views of them; remove `aux:` or `augment:`")
-        for key, on_val, sel in (("train_on_val", self.train_on_val, self.select),
-                                 ("concept_train_on_val", self.concept_train_on_val, self.concept_select)):
+            raise ValueError(
+                "`stages.training.aux` reads the auxiliary tap of the clean images, but `augment:` trains "
+                "on augmented views of them; remove `aux:` or `augment:`"
+            )
+        for key, on_val, sel in (
+            ("train_on_val", self.train_on_val, self.select),
+            ("concept_train_on_val", self.concept_train_on_val, self.concept_select),
+        ):
             if on_val and sel != "train_acc":
-                raise ValueError(f"`stages.training.{key}` leaves no validation split to select on; set "
-                                 f"`stages.training.{key.replace('train_on_val', 'select')}: train_acc`")
+                raise ValueError(
+                    f"`stages.training.{key}` leaves no validation split to select on; set "
+                    f"`stages.training.{key.replace('train_on_val', 'select')}: train_acc`"
+                )
         if self.finetune is not None and self.augment is not None:
-            raise ValueError("`stages.training.finetune` augments images itself; remove `augment:` or `finetune:`")
+            raise ValueError(
+                "`stages.training.finetune` augments images itself; remove `augment:` or `finetune:`"
+            )
 
     @property
     def trains_backbone(self) -> bool:
@@ -596,41 +821,78 @@ class _Base(Training):
 
     def fit(self, layer, head, aligned, ctx, encoder=None):
         device = resolve_device(self.device)
-        self._history = ctx.history  # each phase reports its epochs here (see ``History``)
+        self._history = (
+            ctx.history
+        )  # each phase reports its epochs here (see ``History``)
         if self.aux is not None and not aligned.has_targets:
-            raise ValueError("`stages.training.aux` trains auxiliary concept predictions on concept targets; use an "
-                             "alignment with targets (e.g. `human`) or remove `aux:`")
-        if self.aux is not None and self.aux_reaches_head and (layer.represent_uses_x or head.uses_features):
-            raise ValueError("`stages.training.aux` passes the auxiliary concepts through the head alone, so it "
-                             "needs a generation and predictor that read only concepts (e.g. `generation: logits`, "
-                             "`predictor: dense`); remove `aux:` for this combination")
+            raise ValueError(
+                "`stages.training.aux` trains auxiliary concept predictions on concept targets; use an "
+                "alignment with targets (e.g. `human`) or remove `aux:`"
+            )
+        if (
+            self.aux is not None
+            and self.aux_reaches_head
+            and (layer.represent_uses_x or head.uses_features)
+        ):
+            raise ValueError(
+                "`stages.training.aux` passes the auxiliary concepts through the head alone, so it "
+                "needs a generation and predictor that read only concepts (e.g. `generation: logits`, "
+                "`predictor: dense`); remove `aux:` for this combination"
+            )
         aux = self.aux is not None
         tr = _batch(ctx, aligned, "train", aux=aux)
         # frozen val tap features only for a frozen phase that trains on val; fine-tuning taps the encoder itself
-        va = _batch(ctx, aligned, "val", aux=aux and self.finetune is None
-                    and (self.train_on_val or self.concept_train_on_val))
+        va = _batch(
+            ctx,
+            aligned,
+            "val",
+            aux=aux
+            and self.finetune is None
+            and (self.train_on_val or self.concept_train_on_val),
+        )
         if self.augment is not None and tr.bag is not None:
-            raise ValueError("`stages.training.augment` augments whole images and does not support instance bags; "
-                             "remove `instances:` or `augment:`")
-        tr, va = (dataclasses.replace(b, views=self._views(ctx, s)).to(device) for b, s in ((tr, "train"), (va, "val")))
+            raise ValueError(
+                "`stages.training.augment` augments whole images and does not support instance bags; "
+                "remove `instances:` or `augment:`"
+            )
+        tr, va = (
+            dataclasses.replace(b, views=self._views(ctx, s)).to(device)
+            for b, s in ((tr, "train"), (va, "val"))
+        )
         aux_head = None
         if aux:
             if tr.bag is not None:
-                raise ValueError("`stages.training.aux` does not support instance bags; remove `instances:` or `aux:`")
+                raise ValueError(
+                    "`stages.training.aux` does not support instance bags; remove `instances:` or `aux:`"
+                )
             # built here, after the layer and head, so that runs without `aux:` draw the same random numbers
-            aux_head = _AuxHead(tr.xa.shape[1], layer.n_concepts, self.aux.init_std).to(device)
+            aux_head = _AuxHead(tr.xa.shape[1], layer.n_concepts, self.aux.init_std).to(
+                device
+            )
             if self.aux.standardize:
                 aux_head.fit_input_stats(tr.xa)
         feed = None
         if self.finetune is not None:
             if encoder is None:
-                raise RuntimeError("`stages.training.finetune` is set but no encoder was passed; run it through "
-                                   "PipelineBuilder with a trainable backbone")
+                raise RuntimeError(
+                    "`stages.training.finetune` is set but no encoder was passed; run it through "
+                    "PipelineBuilder with a trainable backbone"
+                )
             if tr.bag is not None:
-                raise ValueError("`stages.training.finetune` does not support instance bags; remove `instances:` "
-                                 "or `finetune:`")
-            feed = _ImageFeed(ctx, aligned, encoder.to(device), self.finetune, device, ctx.seed,
-                              aux=aux_head is not None, on_val=self._finetune_on_val)
+                raise ValueError(
+                    "`stages.training.finetune` does not support instance bags; remove `instances:` "
+                    "or `finetune:`"
+                )
+            feed = _ImageFeed(
+                ctx,
+                aligned,
+                encoder.to(device),
+                self.finetune,
+                device,
+                ctx.seed,
+                aux=aux_head is not None,
+                on_val=self._finetune_on_val,
+            )
         layer.to(device)
         head.to(device)
         try:
@@ -639,11 +901,22 @@ class _Base(Training):
             layer.cpu()
             head.cpu()
 
-    def _fit(self, layer: ConceptLayer, head: PredictorHead, aligned: AlignedConcepts, tr: Batch, va: Batch,
-             seed: int, feed: _ImageFeed | None = None, aux_head: _AuxHead | None = None) -> dict[str, float]:
+    def _fit(
+        self,
+        layer: ConceptLayer,
+        head: PredictorHead,
+        aligned: AlignedConcepts,
+        tr: Batch,
+        va: Batch,
+        seed: int,
+        feed: _ImageFeed | None = None,
+        aux_head: _AuxHead | None = None,
+    ) -> dict[str, float]:
         raise NotImplementedError
 
-    def _prepare(self, layer: ConceptLayer, aligned: AlignedConcepts, tr: Batch) -> None:
+    def _prepare(
+        self, layer: ConceptLayer, aligned: AlignedConcepts, tr: Batch
+    ) -> None:
         layer.fit_input_stats(tr.x, tr.bag)
         if not aligned.has_targets:
             layer.calibrate(tr.x, tr.bag)
@@ -653,21 +926,39 @@ class _Base(Training):
     def _normalized(layer: ConceptLayer, *batches: Batch) -> list[Batch]:
         """The batches with ``xn`` precomputed (after ``_prepare`` fixed the input statistics). Instance
         bags are normalized per minibatch instead, since a second copy of a patch bag can run to gigabytes."""
-        return [b if b.x.dim() == 3 else dataclasses.replace(b, xn=layer.normalize(b.x)) for b in batches]
+        return [
+            b if b.x.dim() == 3 else dataclasses.replace(b, xn=layer.normalize(b.x))
+            for b in batches
+        ]
 
-    def _concept_loss(self, layer: ConceptLayer, b: Batch, logits: torch.Tensor | None = None) -> torch.Tensor:
+    def _concept_loss(
+        self, layer: ConceptLayer, b: Batch, logits: torch.Tensor | None = None
+    ) -> torch.Tensor:
         """Concept loss of a batch; ``logits`` default to ``b.concept_logits(layer)`` (the auxiliary head
         passes its own)."""
         logits = b.concept_logits(layer) if logits is None else logits
-        return concept_loss_from_logits(logits, b.t, b.bag, self.concept_loss, layer.target_type)
+        return concept_loss_from_logits(
+            logits, b.t, b.bag, self.concept_loss, layer.target_type
+        )
 
-    def _aux_loss(self, aux_head: _AuxHead, layer: ConceptLayer, head: PredictorHead | None, b: Batch) -> torch.Tensor:
+    def _aux_loss(
+        self,
+        aux_head: _AuxHead,
+        layer: ConceptLayer,
+        head: PredictorHead | None,
+        b: Batch,
+    ) -> torch.Tensor:
         """The auxiliary head's loss on a training batch, before ``aux.weight``: its concept loss. Joint
         training adds the task loss of its concepts through the shared head."""
         return self._concept_loss(layer, b, aux_head(b.xa))
 
-    def _aux_term(self, aux_head: _AuxHead | None, layer: ConceptLayer, head: PredictorHead | None,
-                  b: Batch) -> torch.Tensor | float:
+    def _aux_term(
+        self,
+        aux_head: _AuxHead | None,
+        layer: ConceptLayer,
+        head: PredictorHead | None,
+        b: Batch,
+    ) -> torch.Tensor | float:
         """``aux.weight`` x ``_aux_loss`` of a training batch; 0 for a batch without auxiliary features."""
         if aux_head is None or b.xa is None:
             return 0.0
@@ -678,12 +969,26 @@ class _Base(Training):
         it in a subclass (registered under a new name) to try another task loss."""
         return F.cross_entropy(logits, b.y)
 
-    def _fit_concepts(self, layer, aligned, tr: Batch, va: Batch, seed, feed: _ImageFeed | None = None,
-                      aux_head: _AuxHead | None = None) -> dict[str, float]:
+    def _fit_concepts(
+        self,
+        layer,
+        aligned,
+        tr: Batch,
+        va: Batch,
+        seed,
+        feed: _ImageFeed | None = None,
+        aux_head: _AuxHead | None = None,
+    ) -> dict[str, float]:
         train_acc, val_acc = _acc_flags(self.concept_select)
-        if (train_acc or val_acc) and aligned.has_targets and (aligned.target_type != "binary" or tr.bag is not None):
-            raise ValueError(f"`stages.training.concept_select: {self.concept_select}` measures the accuracy of binary "
-                             "image-level concept predictions; use `val_loss` for this alignment or instance bags")
+        if (
+            (train_acc or val_acc)
+            and aligned.has_targets
+            and (aligned.target_type != "binary" or tr.bag is not None)
+        ):
+            raise ValueError(
+                f"`stages.training.concept_select: {self.concept_select}` measures the accuracy of binary "
+                "image-level concept predictions; use `val_loss` for this alignment or instance bags"
+            )
         # concept accuracy is defined for binary image-level targets; the history records it even if unselected
         acc = aligned.has_targets and aligned.target_type == "binary" and tr.bag is None
 
@@ -694,48 +999,101 @@ class _Base(Training):
                 loss = loss + self._aux_term(aux_head, layer, None, b)
             return loss, concept_accuracy(logits, b.t) if want_acc else None
 
-        group = (layer.concept_params() + _params(aux_head),
-                 self._optimizer(self.concept_lr, self.concept_weight_decay))
-        if feed is not None:  # x -> c end to end: encoder + concept layer on the concept loss
+        group = (
+            layer.concept_params() + _params(aux_head),
+            self._optimizer(self.concept_lr, self.concept_weight_decay),
+        )
+        if (
+            feed is not None
+        ):  # x -> c end to end: encoder + concept layer on the concept loss
             if not aligned.has_targets:
-                raise ValueError("`finetune:` with independent / sequential training needs concept targets "
-                                 "(an alignment with targets, e.g. `human`); use `joint` to fine-tune without")
-            log = optimize_images([group], [layer], feed, lambda b: step(b, acc, True), lambda b: step(b, acc),
-                                  select=self.concept_select, log=self._history.phase("concept"))
-            return {"finetune_epochs": log["epochs"], "concept_val_loss": log["val_loss"]} | _extra(log, "concept")
+                raise ValueError(
+                    "`finetune:` with independent / sequential training needs concept targets "
+                    "(an alignment with targets, e.g. `human`); use `joint` to fine-tune without"
+                )
+            log = optimize_images(
+                [group],
+                [layer],
+                feed,
+                lambda b: step(b, acc, True),
+                lambda b: step(b, acc),
+                select=self.concept_select,
+                log=self._history.phase("concept"),
+            )
+            return {
+                "finetune_epochs": log["epochs"],
+                "concept_val_loss": log["val_loss"],
+            } | _extra(log, "concept")
         if not aligned.has_targets or layer.frozen:
             return {}
         if self.concept_train_on_val:
             tr, va = Batch.cat(tr, va), None
-        g = torch.Generator().manual_seed(seed + 1_000)  # draws the augmented view of each image
-        log = optimize([group], [layer], len(tr), lambda idx: step(tr[idx].view(layer, g), acc, True),
-                       None if va is None else lambda: step(va, acc),
-                       self.concept_epochs, self.batch_size, self.patience, seed,
-                       select=self.concept_select, drop_last=self.drop_last, log=self._history.phase("concept"))
-        return {"concept_epochs": log["epochs"], "concept_val_loss": log["val_loss"]} | _extra(log, "concept")
+        g = torch.Generator().manual_seed(
+            seed + 1_000
+        )  # draws the augmented view of each image
+        log = optimize(
+            [group],
+            [layer],
+            len(tr),
+            lambda idx: step(tr[idx].view(layer, g), acc, True),
+            None if va is None else lambda: step(va, acc),
+            self.concept_epochs,
+            self.batch_size,
+            self.patience,
+            seed,
+            select=self.concept_select,
+            drop_last=self.drop_last,
+            log=self._history.phase("concept"),
+        )
+        return {
+            "concept_epochs": log["epochs"],
+            "concept_val_loss": log["val_loss"],
+        } | _extra(log, "concept")
 
-    def _optimizer(self, lr: float | None = None, weight_decay: float | None = None) -> OptimizerSpec:
-        return OptimizerSpec(self.optimizer, lr or self.lr, self.momentum,
-                             self.weight_decay if weight_decay is None else weight_decay)
+    def _optimizer(
+        self, lr: float | None = None, weight_decay: float | None = None
+    ) -> OptimizerSpec:
+        return OptimizerSpec(
+            self.optimizer,
+            lr or self.lr,
+            self.momentum,
+            self.weight_decay if weight_decay is None else weight_decay,
+        )
 
-    def _head_group(self, head: PredictorHead, params: list[nn.Parameter]) -> ParamGroup:
-        if head.optimizer is not None:  # the head's own optimizer, as it asks for it (plain, no decay)
+    def _head_group(
+        self, head: PredictorHead, params: list[nn.Parameter]
+    ) -> ParamGroup:
+        if (
+            head.optimizer is not None
+        ):  # the head's own optimizer, as it asks for it (plain, no decay)
             return params, OptimizerSpec(head.optimizer, head.lr or self.lr)
         return params, self._optimizer(head.lr)
 
-    def _fit_head(self, layer, head, tr: Batch, va: Batch, rep_fn: Callable[[Batch], torch.Tensor],
-                  seed) -> dict[str, float]:
+    def _fit_head(
+        self,
+        layer,
+        head,
+        tr: Batch,
+        va: Batch,
+        rep_fn: Callable[[Batch], torch.Tensor],
+        seed,
+    ) -> dict[str, float]:
         """Fit the head on ``rep_fn(batch)``, which reads features only through the layer (``from_logits``)."""
         out: dict[str, float] = {}
         if not (layer.represent_uses_x or head.uses_features):
-            tr, va = tr.without_x(), va.without_x()  # minibatches then index (N, K) tensors only
+            tr, va = (
+                tr.without_x(),
+                va.without_x(),
+            )  # minibatches then index (N, K) tensors only
         else:
             tr, va = (dataclasses.replace(b, xa=None, views=None) for b in (tr, va))
         if self.train_on_val:
             tr, va = Batch.cat(tr, va), None
 
         def task_step(b: Batch) -> Step:
-            logits = head(rep_fn(b), b.normalized(layer) if head.uses_features else None, b.bag)
+            logits = head(
+                rep_fn(b), b.normalized(layer) if head.uses_features else None, b.bag
+            )
             return self._task_loss(logits, b), class_accuracy(logits, b.y)
 
         def train_step(idx) -> Step:
@@ -743,11 +1101,24 @@ class _Base(Training):
             return loss + head.penalty(), acc
 
         for i, phase in enumerate(head.phases()):
-            groups = [self._head_group(head, phase)] + ([(layer.rep_params(), self._optimizer())] if i == 0 else [])
-            log = optimize(groups, [layer, head], len(tr), train_step,
-                           None if va is None else lambda: task_step(va), self.epochs, self.batch_size,
-                           self.patience, seed + i, after_step=head.proximal_step, select=self.select,
-                           drop_last=self.drop_last, log=self._history.phase(f"head_phase{i}"))
+            groups = [self._head_group(head, phase)] + (
+                [(layer.rep_params(), self._optimizer())] if i == 0 else []
+            )
+            log = optimize(
+                groups,
+                [layer, head],
+                len(tr),
+                train_step,
+                None if va is None else lambda: task_step(va),
+                self.epochs,
+                self.batch_size,
+                self.patience,
+                seed + i,
+                after_step=head.proximal_step,
+                select=self.select,
+                drop_last=self.drop_last,
+                log=self._history.phase(f"head_phase{i}"),
+            )
             out[f"head_phase{i}_epochs"] = log["epochs"]
             out["head_val_loss"] = log["val_loss"]
             out |= _extra(log, "head")
@@ -756,13 +1127,20 @@ class _Base(Training):
 
 def _extra(log: dict[str, float], prefix: str) -> dict[str, float]:
     """A phase log's selection entries beyond epochs and validation loss, under ``prefix``."""
-    return {f"{prefix}_{k}": v for k, v in log.items() if k not in ("epochs", "val_loss")}
+    return {
+        f"{prefix}_{k}": v for k, v in log.items() if k not in ("epochs", "val_loss")
+    }
 
 
 def _batch(ctx, aligned: AlignedConcepts, split: str, aux: bool = False) -> Batch:
     x, bag = ctx.inputs(split)
-    return Batch(x.float(), ctx.split(split).labels, aligned.targets(split), bag,
-                 xa=ctx.aux_features(split).float() if aux else None)
+    return Batch(
+        x.float(),
+        ctx.split(split).labels,
+        aligned.targets(split),
+        bag,
+        xa=ctx.aux_features(split).float() if aux else None,
+    )
 
 
 @TRAINING.register("sequential")
@@ -776,7 +1154,9 @@ class Sequential(_Base):
     def __init__(self, head_on_augmented: bool = False, **kw):
         super().__init__(**kw)
         if head_on_augmented and self.augment is None:
-            raise ValueError("`stages.training.head_on_augmented` needs `stages.training.augment`")
+            raise ValueError(
+                "`stages.training.head_on_augmented` needs `stages.training.augment`"
+            )
         self.head_on_augmented = head_on_augmented
 
     @property
@@ -793,7 +1173,9 @@ class Sequential(_Base):
             g = torch.Generator().manual_seed(seed + 2_000)
             tr, va = tr.view(layer, g), va.view(layer, g)
         tr, va = self._frozen_concepts(layer, tr), self._frozen_concepts(layer, va)
-        return log | self._fit_head(layer, head, tr, va, lambda b: layer.from_logits(b.z, b.x)[1], seed + 1)
+        return log | self._fit_head(
+            layer, head, tr, va, lambda b: layer.from_logits(b.z, b.x)[1], seed + 1
+        )
 
     @torch.no_grad()
     def _frozen_concepts(self, layer: ConceptLayer, b: Batch) -> Batch:
@@ -802,7 +1184,12 @@ class Sequential(_Base):
         if b.xn is not None:
             z = layer.logits_from_normalized(b.xn)
         else:  # instance bags, in chunks so that the normalized bag never exists in full
-            z = torch.cat([b[i:i + self.batch_size].concept_logits(layer) for i in range(0, len(b), self.batch_size)])
+            z = torch.cat(
+                [
+                    b[i : i + self.batch_size].concept_logits(layer)
+                    for i in range(0, len(b), self.batch_size)
+                ]
+            )
         return dataclasses.replace(b, z=z)
 
 
@@ -812,7 +1199,9 @@ class Independent(_Base):
 
     def fit(self, layer, head, aligned, ctx, encoder=None):
         if not aligned.has_targets:
-            raise RuntimeError("independent training needs concept targets (not available with this alignment)")
+            raise RuntimeError(
+                "independent training needs concept targets (not available with this alignment)"
+            )
         return super().fit(layer, head, aligned, ctx, encoder)
 
     def _fit(self, layer, head, aligned, tr, va, seed, feed=None, aux_head=None):
@@ -821,7 +1210,9 @@ class Independent(_Base):
         log = self._fit_concepts(layer, aligned, tr, va, seed, feed, aux_head)
         if feed is not None:
             tr, va = self._normalized(layer, feed.encode("train"), feed.encode("val"))
-        return log | self._fit_head(layer, head, tr, va, lambda b: layer.represent(b.t, b.x), seed + 1)
+        return log | self._fit_head(
+            layer, head, tr, va, lambda b: layer.represent(b.t, b.x), seed + 1
+        )
 
 
 @TRAINING.register("joint")
@@ -867,10 +1258,13 @@ class Joint(_Base):
             loss = self._task_loss(logits, b)
             if use_c:  # under dropout, the concept loss must see the mask the head saw
                 loss = loss + self.concept_weight * self._concept_loss(
-                    layer, b, c_logits if layer.dropout is not None else None)
+                    layer, b, c_logits if layer.dropout is not None else None
+                )
             if train:
                 loss = loss + self._aux_term(aux_head, layer, head, b)
-            if self.normalize_loss:  # Koh et al. divide the whole loss, auxiliary terms included
+            if (
+                self.normalize_loss
+            ):  # Koh et al. divide the whole loss, auxiliary terms included
                 loss = loss / (1 + (self.concept_weight if use_c else 0.0))
             return loss, class_accuracy(logits, b.y)
 
@@ -878,20 +1272,48 @@ class Joint(_Base):
             loss, acc = total(b, train=True)
             return loss + head.penalty(), acc
 
-        groups = [(layer.concept_params() + layer.rep_params() + _params(aux_head), self._optimizer()),
-                  self._head_group(head, list(head.parameters()))]
+        groups = [
+            (
+                layer.concept_params() + layer.rep_params() + _params(aux_head),
+                self._optimizer(),
+            ),
+            self._head_group(head, list(head.parameters())),
+        ]
         if feed is not None:  # encoder, concept layer and head together, on images
-            log = optimize_images(groups, [layer, head], feed, train_step, total, after_step=head.proximal_step,
-                                  select=self.select, log=self._history.phase("joint"))
+            log = optimize_images(
+                groups,
+                [layer, head],
+                feed,
+                train_step,
+                total,
+                after_step=head.proximal_step,
+                select=self.select,
+                log=self._history.phase("joint"),
+            )
             va = feed.encode("val")
             out = {"finetune_epochs": log["epochs"], "joint_val_loss": log["val_loss"]}
         else:
-            tr_fit, va_fit = (Batch.cat(tr, va), None) if self.train_on_val else (tr, va)
-            g = torch.Generator().manual_seed(seed + 1_000)  # draws the augmented view of each image
-            log = optimize(groups, [layer, head], len(tr_fit), lambda idx: train_step(tr_fit[idx].view(layer, g)),
-                           None if va_fit is None else lambda: total(va_fit), self.epochs,
-                           self.batch_size, self.patience, seed, after_step=head.proximal_step,
-                           select=self.select, drop_last=self.drop_last, log=self._history.phase("joint"))
+            tr_fit, va_fit = (
+                (Batch.cat(tr, va), None) if self.train_on_val else (tr, va)
+            )
+            g = torch.Generator().manual_seed(
+                seed + 1_000
+            )  # draws the augmented view of each image
+            log = optimize(
+                groups,
+                [layer, head],
+                len(tr_fit),
+                lambda idx: train_step(tr_fit[idx].view(layer, g)),
+                None if va_fit is None else lambda: total(va_fit),
+                self.epochs,
+                self.batch_size,
+                self.patience,
+                seed,
+                after_step=head.proximal_step,
+                select=self.select,
+                drop_last=self.drop_last,
+                log=self._history.phase("joint"),
+            )
             out = {"joint_epochs": log["epochs"], "joint_val_loss": log["val_loss"]}
         out |= _extra(log, "joint")
         if use_c:
@@ -910,9 +1332,11 @@ class _ImbalanceWeightedConcepts:
         super()._prepare(layer, aligned, tr)
         if aligned.has_targets:
             if aligned.target_type != "binary" or tr.t.dim() != 2:
-                raise ValueError(f"'{type(self).__name__}' needs binary image-level concept targets (e.g. "
-                                 "`alignment: human` without `instances:`); set `stages.training.name` to the "
-                                 "unweighted variant (independent / sequential / joint) for this alignment")
+                raise ValueError(
+                    f"'{type(self).__name__}' needs binary image-level concept targets (e.g. "
+                    "`alignment: human` without `instances:`); set `stages.training.name` to the "
+                    "unweighted variant (independent / sequential / joint) for this alignment"
+                )
             pos = tr.t.float().mean(0)
             self.concept_weights = (1 - pos) / pos.clamp_min(1e-6)
 
