@@ -570,6 +570,14 @@ class _ImageFeed:
             self.targets[fit_split] = (
                 None if t is None else torch.cat([t, self.targets["val"]])
             )
+        if (
+            len(fit) < spec.batch_size
+        ):  # drop_last would leave no batch: the encoder would never take a step
+            raise ValueError(
+                f"`stages.training.finetune.batch_size` ({spec.batch_size}) is larger than the "
+                f"fine-tuning split '{fit_split}' ({len(fit)} images), so an epoch has no full batch; "
+                f"set `stages.training.finetune.batch_size` to at most {len(fit)}"
+            )
         g = torch.Generator().manual_seed(seed)
         pin = device.type == "cuda"
         ordered = lambda split: DataLoader(
@@ -785,10 +793,9 @@ class _Base(Training):
         )
         self.drop_last = drop_last
         self.concept_loss, self.device = concept_loss, device
-        self.finetune = (
-            Finetune(**finetune) if finetune else None
-        )  # unknown keys raise TypeError
-        self.augment = Augment(**augment) if augment else None
+        # `finetune: {}` / `augment: {}` mean the defaults, not "off" (only None is off); unknown keys raise TypeError
+        self.finetune = Finetune(**finetune) if finetune is not None else None
+        self.augment = Augment(**augment) if augment is not None else None
         self.aux = (
             Aux(**aux) if aux is not None else None
         )  # `aux: {}` means the defaults, not "off"

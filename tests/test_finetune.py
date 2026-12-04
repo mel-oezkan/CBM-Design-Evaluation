@@ -154,6 +154,17 @@ def test_unknown_finetune_keys_are_rejected(base_cfg):
         PipelineBuilder(_cfg(base_cfg, {"name": "joint", "finetune": {"lrr": 0.1}}))
 
 
+def test_empty_finetune_and_augment_mean_the_defaults_not_off():
+    """`finetune: {}` / `augment: {}` turn the option on with its defaults (#51); only None is off."""
+    from cbm_eval.stages.training import Augment, Finetune, Joint
+
+    assert (
+        Joint(finetune={}).finetune == Finetune() and Joint(finetune={}).trains_backbone
+    )
+    assert Joint(augment={}).augment == Augment()
+    assert Joint(finetune=None).finetune is None and Joint(augment=None).augment is None
+
+
 ON_VAL = {
     "joint": {"select": "train_acc", "train_on_val": True},
     "sequential": {"concept_select": "train_acc", "concept_train_on_val": True},
@@ -209,3 +220,18 @@ def test_the_on_val_feed_serves_every_train_and_val_image_once(base_cfg):
         )
 
     assert rows(served) == rows(expected)
+
+
+def test_a_batch_larger_than_the_fit_split_is_refused_by_name(base_cfg):
+    """With `drop_last`, a fit split smaller than `finetune.batch_size` gives no batch (#73): refuse it."""
+    cfg = _cfg(
+        base_cfg,
+        {
+            "name": "joint",
+            "epochs": 2,
+            "select": "train_acc",
+            "finetune": {**FT, "batch_size": 10_000},
+        },
+    )
+    with pytest.raises(ValueError, match=r"finetune\.batch_size` to at most \d+"):
+        run(cfg, save=False)
