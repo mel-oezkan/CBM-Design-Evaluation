@@ -76,7 +76,10 @@ Stages only talk through the typed containers in `structures.py` and `stages/bas
 5. **Stages are pure w.r.t. their inputs.** Return new objects (`concepts.subset(idx)`,
    a fresh `AlignedConcepts`) instead of mutating what you were given. Keep
    `ConceptSet.names`, `vectors` and `meta` row-aligned; record provenance in `meta`.
-   `Context` is a cache, not a channel between stages: stages read it and fill it only through
+   `names` are the key that annotations, parts and evaluators match on. Text encoders and detectors
+   read `concepts.texts` (`meta["text"]`, else the name), never `names`, and a cache of their output
+   is keyed on `concepts.text_key()`; otherwise `discovery: {name: dataset, text: readable}` is
+   silently ignored. `Context` is a cache, not a channel between stages: stages read it and fill it only through
    its cached accessors, and never assign its attributes. Only `PipelineBuilder` sets run state
    on it (e.g. `ctx.concepts` after filtering).
 6. **Support instance bags or refuse them loudly.** Tensors may be `(N, D)` or `(N, M, D)` with a
@@ -126,7 +129,8 @@ Kind-specific contracts:
   A shifted test set of another dataset sets `splits = ("test",)`, uses that dataset's class and
   concept names (matching is by name), and is used under `eval_datasets:`. Implement
   `class_concepts()` when concept labels are class-level, so unannotated eval domains inherit them.
-  `cache_key()` must include every constructor arg that changes the data.
+  Implement `concept_text()` when `concept_names` are keys rather than phrases (CUB's
+  `has_bill_shape::dagger`). `cache_key()` must include every constructor arg that changes the data.
 - **Backbone**: frozen; set `dim` (and `patch_grid`, `has_text` where applicable).
   `cache_key()` must identify the weights exactly. Patch and text embeddings must live in the
   same space as `encode_images`. A network built lazily (on first use) is built under

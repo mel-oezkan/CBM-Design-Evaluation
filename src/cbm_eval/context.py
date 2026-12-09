@@ -225,7 +225,7 @@ class Context:
                 "No instance source configured; set `instances:` in the config"
             )
         concepts = (
-            tuple(self.concepts.names)
+            (tuple(self.concepts.names), tuple(self.concepts.texts))
             if self.instance_source.needs_concepts and self.concepts
             else None
         )
