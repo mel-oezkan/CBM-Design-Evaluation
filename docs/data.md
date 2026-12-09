@@ -1,9 +1,50 @@
 # Data
 
+`scripts/prepare_data.py` downloads each dataset, verifies its checksum, extracts it and checks
+the result. One command per dataset gives a folder that the loader accepts:
+
+```bash
+uv run python scripts/prepare_data.py cub cub-parts waterbirds --root data
+uv run python scripts/prepare_data.py --check all --root data     # validate only, download nothing
+```
+
+| Target | Folder under `--root` | Source | Prepared by |
+|---|---|---|---|
+| `cub` | `CUB_200_2011/` (+ `attributes.txt` next to it) | [Caltech data record](https://data.caltech.edu/records/65de6-vp158) | download |
+| `cub-parts` | `CUB_200_2011/part_segmentations/AnnotationMasksPerclass/` | [CUB70 masks](https://github.com/hamedbehzadi/CUB70-PartSegmentationDataset) (67 classes) | download |
+| `cub-koh-split` | `CUB_processed/class_attr_data_10/` | Koh et al.'s Codalab bundle `0x5b9d528d2101418b87212db92fea6683` | manual, then check |
+| `waterbirds` | `waterbirds/` | group DRO release `waterbird_complete95_forest2water2` | download |
+| `metashift` | `metashift/` | [SubpopBench](https://github.com/YyzHarry/SubpopBench) cat/dog subset | manual, then convert |
+
+The script prints each dataset's terms of use before it starts. Archives stay in `--root`, and a
+later run reuses an archive while its SHA-256 matches. The script skips a folder that passes the
+check. It never overwrites a folder that exists but fails the check; it prints the problems instead.
+It extracts into a hidden `.partial` folder and moves the result into place at the end, so a cut-off
+extraction leaves nothing that a later run refuses. A Waterbirds folder that is already extracted
+under the archive's name is renamed, not downloaded again.
+
+`--check` compares each folder with the published dataset: expected files, row counts (images,
+attributes, part locations) and split sizes. Then it builds the registered loader on the folder.
+Each problem comes as one line that says what is wrong, for example:
+
+```text
+cub: data/CUB_200_2011
+  FAIL data/CUB_200_2011/images.txt not found; found data/CUB_200_2011/CUB_200_2011/images.txt: the folder is nested one level too deep, move its content up
+  to fix: fix the problems above by hand, or move data/CUB_200_2011 away and run uv run python scripts/prepare_data.py cub --root data
+```
+
+The `to fix` line depends on the state: it names a missing dependency first (`cub` for
+`cub-parts`), offers a move for a folder that exists, and gives the download command or the full
+manual steps for a folder that does not. A failed download or a malformed file is reported as a
+`FAIL` line, and the script goes on with the next dataset.
+
+## Folder layouts
+
 Point `dataset.root` at:
 
 - **Waterbirds**: the standard folder with `metadata.csv` (`img_filename, y, split, place`), as
-  released with group DRO (`waterbird_complete95_forest2water2`).
+  released with group DRO (`waterbird_complete95_forest2water2`). The script renames it to
+  `waterbirds/`, the root the anchors use.
 - **CUB**: the official `CUB_200_2011` directory
   ([Caltech data record](https://data.caltech.edu/records/65de6-vp158)). Attributes are class-level majority-voted by
   default (`majority_vote: mean`: >= 50% of the class's official-train images, counting "not
@@ -14,9 +55,9 @@ Point `dataset.root` at:
   Concept names are the raw attribute keys (`has_bill_shape::curved_(up_or_down)`). For text
   encoders, `discovery: {name: dataset, text: readable}` passes the phrase `curved (up or down) bill
   shape` instead (`CUB.concept_text()`); the names, and so annotation matching, stay unchanged.
-  Optional part segmentations for `part_iou` (CUB70, 67 classes):
-  `wget https://github.com/hamedbehzadi/CUB70-PartSegmentationDataset/raw/main/AnnotationMasksPerclass.tar.xz`,
-  then extract to `<root>/part_segmentations/` (or set `dataset.part_segmentations`).
+  Optional part segmentations for `part_iou` (CUB70, 67 classes) go to
+  `<root>/part_segmentations/AnnotationMasksPerclass/` (target `cub-parts`), or set
+  `dataset.part_segmentations`.
 - **CIFAR-10 / CIFAR-100** (`cifar10`, `cifar100`): the extracted python version from
   [the CIFAR page](https://www.cs.toronto.edu/~kriz/cifar.html). `root` is the extracted folder itself
   (`cifar-10-batches-py/` or `cifar-100-python/`); CIFAR-100 uses its 100 fine labels. Validation is a
@@ -25,10 +66,14 @@ Point `dataset.root` at:
   alignment, `dataset` discovery and the `concepts`, `localization`, `part_iou` and `keypoint_distance`
   evaluators refuse the dataset. Images stay in memory, so stages that read image files (`vlm`
   discovery, the `grounding_dino` scorer, segment instance sources) refuse them too.
-- **MetaShift**: a folder with `metadata.csv` (`filename, y, a, split`), as produced by the
-  [SubpopBench](https://github.com/YyzHarry/SubpopBench) preprocessing scripts.
+- **MetaShift**: a folder with `metadata.csv` (`filename, y, a, split`; `filename` relative to the
+  folder). SubpopBench's preprocessing writes `metashift/metadata_metashift.csv` instead, with paths
+  that start at its `--data_path`. `prepare_data.py metashift` prints the SubpopBench steps and
+  converts that file to `metadata.csv`. It never overwrites a `metadata.csv` that exists.
 - **Synthetic**: generated in memory; no `root` needed. Pair it with the `toy` backbone for fully
   offline runs.
+
+## Caches
 
 Backbone features are cached under `paths.cache/features/` and keyed by dataset and backbone. All
 runs sharing a dataset and backbone reuse them, so training a CBM runs only on cached tensors.

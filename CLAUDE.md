@@ -8,12 +8,22 @@ file covers the rules for changing the code without breaking the architecture.
 
 ```bash
 uv sync                      # core + dev (pytest); `uv sync --all-extras` for CLIP / HF / Claude
-uv run pytest -q             # fully offline, ~5 s; must stay green and offline
+uv run pytest -q --testmon   # while working: only the tests your change touches
+uv run pytest -q             # full suite, once before a commit/PR; ~35 s, must stay green and offline
 uv run pre-commit install    # once per clone: ruff-formats staged Python files on commit
 uv run --group docs properdocs build --strict   # docs site; must build without warnings
 uv run cbm-eval list         # every registered component, per registry
 uv run cbm-eval run configs/anchors/synthetic.yaml --seeds 0
 ```
+
+Don't rerun the full suite after every edit. `--testmon` reruns only the tests that execute the
+Python code you changed (its first run is a full run that records this). It misses two kinds of
+change, so run the full suite after them:
+
+- non-Python files: a YAML under `configs/` or test data;
+- module-level code: a class-level flag (`supports_bags`, `needs_patches`), a constant or a
+  registered name. Python runs it at import, so a test that only reads the value is not linked
+  to the file (flipping `Predictor.supports_bags` skips `test_bag_needs_a_bag_aware_predictor`).
 
 ## Architecture in one paragraph
 <!-- --8<-- [start:architecture] -->
@@ -110,7 +120,8 @@ Kind-specific contracts:
 - **Backbone**: frozen; set `dim` (and `patch_grid`, `has_text` where applicable).
   `cache_key()` must identify the weights exactly. Patch and text embeddings must live in the
   same space as `encode_images`. A network built lazily (on first use) is built under
-  `rng_preserved()`. Import optional heavy deps (`open_clip`, `transformers`) inside
+  `rng_preserved()`. Set `batch_augment = True` only with an `augment_batch` that draws from the same
+  distributions as `train_transform` (finetune `input: decoded`). Import optional heavy deps (`open_clip`, `transformers`) inside
   methods, not at module top level.
 - **Generation**: subclass `ConceptLayer`, implement `represent` and set `rep_dim`; concept
   predictions stay in target space so interventions keep working. Set `represent_uses_x = False`
@@ -200,6 +211,11 @@ Simplified Technical English (short active sentences, one name per thing). In sh
 
 Then link the issue in your reply to the user, and in the PR or commit where the problem came up.
 Also add it to the issue map, and mark closed issues there (`docs/issues.md`, *Update the issue map*).
+
+Future work that nobody has decided to do (a study direction, a parked PR) is an `idea` issue
+(`docs/issues.md`, *Ideas*). Before you propose future work, read `gh issue list -l idea`; add to an
+existing idea in its comments instead of opening a second one. Only the owner decides to do,
+park or drop an idea.
 
 ## Style
 

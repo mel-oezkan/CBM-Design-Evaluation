@@ -22,7 +22,7 @@ tracking = ["wandb>=0.30.0"]
 modal = ["modal>=1.6.1"]  # scripts/koh2020_modal.py (its container installs wandb itself)
 
 [dependency-groups]
-dev = ["pytest>=8.0", "ruff>=0.16.10", "pre-commit>=4.0"]
+dev = ["pytest>=8.0", "pytest-testmon>=2.1", "ruff>=0.16.10", "pre-commit>=4.0"]
 docs = [
     "mkdocs-gen-files>=0.6.1",
     "mkdocs-material>=9.7.7",

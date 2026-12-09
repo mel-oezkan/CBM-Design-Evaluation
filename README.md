@@ -81,7 +81,8 @@ Every variant is a registered class, and config kwargs are its constructor kwarg
 [Contributing](docs/contributing.md) for how to add a component; the tests run fully offline:
 
 ```bash
-uv run pytest -q
+uv run pytest -q --testmon   # while working: only the tests your change touches
+uv run pytest -q             # full suite before a commit/PR
 ```
 
 <!-- --8<-- [start:status] -->
