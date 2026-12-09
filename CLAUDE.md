@@ -30,10 +30,10 @@ downloads) runs on Modal through `scripts/modal_ops.py`, never on the local mach
 spend never goes beyond the $30 monthly free credit: there is no billing override. Each `launch`
 prices its worst case (timeout × live hourly rate) and refuses without an approved dollar cap
 covering it, or when it does not fit the credit left after the worst cases of recent launches;
-`budget`, `watch` and `ledger` show the spend (`docs/getting-started.md`, *Run on Modal*). Do not
-`modal run` other scripts ad hoc: `koh2020_modal.py`, `speedup_bench_modal.py` and
-`cache_prune_modal.py` bypass the cap, so run them only after the owner approves a dollar estimate
-whose worst case fits the credit left (`modal_ops.py budget`).
+`budget`, `watch` and `ledger` show the spend (`docs/getting-started.md`, *Run on Modal*). Never
+`modal run` or `modal deploy` anything, and never add a second Modal app under `scripts/`:
+`cbm_modal.py` is the only one, started only by `modal_ops.py launch` (a test enforces this). A new
+Modal job is a launch command.
 
 ## Architecture in one paragraph
 <!-- --8<-- [start:architecture] -->

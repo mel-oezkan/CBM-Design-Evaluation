@@ -131,26 +131,35 @@ uv run cbm-eval sweep configs/ablations/cub_koh2020_frozen.yaml
 uv run cbm-eval analyze --results results/cub_koh2020_frozen.jsonl --metric concepts.test.concept_error
 ```
 
-`scripts/koh2020_modal.py` runs the same configs on [Modal](https://modal.com). It downloads and
-unpacks CUB on the worker and expects the authors' split on the Modal volume `cbm-koh2020` under
-`data/CUB_processed`, plus a Modal secret named `wandb` (every run streams its epoch history and metrics to W&B). Install
-the client with `uv sync --extra modal` and authenticate once with `uv run modal setup`.
-This script does not go through the dollar cap of `scripts/modal_ops.py` (see
-[Run on Modal](getting-started.md#run-on-modal)): get the owner's approval of a cost estimate first.
-Augmented views on the volume that no run used for 5 days are deleted (see
-[Data](data.md)); a later launch extracts them again.
+On [Modal](https://modal.com), the same configs run as `scripts/modal_ops.py launch` commands
+(see [Run on Modal](getting-started.md#run-on-modal)): each launch is one container whose worst case
+is priced and capped before it starts, and total spend never goes beyond the $30 monthly free credit.
+`scripts/cub_workdir.sh` unpacks CUB from the Modal volume `cbm-koh2020` to the container's local disk
+and links the authors' split (`data/CUB_processed`). Every run streams its epoch history and metrics to
+W&B through the Modal secret `wandb` (`--secret wandb`). `cbm-eval cache prune` first deletes augmented
+views that no run used for 5 days (see [Data](data.md)); a later run extracts them again.
 
 ```bash
-uv run modal run --detach scripts/koh2020_modal.py::frozen    # frozen arm: anchors and ablations
-uv run modal run --detach scripts/koh2020_modal.py::anchors   # fine-tuned arm, all seeds
-uv run modal run scripts/koh2020_modal.py::fetch --arm frozen # -> results/cub_koh2020_frozen.jsonl
+# frozen arm: anchors and ablations, one after the other on one GPU container
+uv run python scripts/modal_ops.py estimate --profile l4 --max-hours 6
+uv run python scripts/modal_ops.py launch --profile l4 --max-hours 6 --approve-usd <X> --secret wandb \
+    --purpose "Koh 2020 frozen arm" -- 'source scripts/cub_workdir.sh && cbm-eval cache prune &&
+    for a in cub_koh2020_frozen_independent cub_koh2020_frozen_sequential cub_koh2020_frozen; do
+    cbm-eval sweep configs/ablations/$a.yaml --wandb cbm-koh2020-modular; done'
+
+# fine-tuned arm: one (anchor, seed) per launch
+uv run python scripts/modal_ops.py launch --profile a100 --max-hours <T> --approve-usd <X> --secret wandb \
+    --purpose "Koh 2020 fine-tuned, seed 1" -- 'source scripts/cub_workdir.sh &&
+    cbm-eval -v run configs/anchors/cub_koh2020.yaml --seeds 1 --wandb cbm-koh2020-modular'
+
+uv run python scripts/modal_ops.py fetch <launch_id>   # -> results/modal/<launch_id>/results/
 ```
 
-`frozen` spawns a driver on Modal. The driver first extracts every distinct feature set on a GPU
-container, then trains each `(config, seed)` on its own CPU container, skipping runs that already
-have results and runs whose feature set failed. `frozen` and `anchors` return at once; without
-`--detach` the app stops with them and cancels the spawned work. Follow the runs with
-`uv run modal app logs -f <app id>` (`modal run` prints the app ID).
+At the 2026-12-09 rate of $3.11/h, the whole $30 credit buys about 9.5 h on an A100, so a fine-tuned
+seed needs `--max-hours` below that (and below the credit left that month). The 6 h above for the
+frozen arm is a placeholder: time one seed first, then set `--max-hours` from it. The retired
+`scripts/koh2020_modal.py` ran these arms on many containers in parallel, outside the cap (#92);
+`cub_workdir.sh` uses its working directory, so the feature caches it filled still hit.
 
 ## Ablations
 
