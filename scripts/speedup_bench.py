@@ -1,6 +1,6 @@
-"""GPU micro-benchmarks behind ``reports/speedups.html`` (the speed-up proposals), run on Modal.
+"""GPU micro-benchmarks behind ``reports/speedups.html`` (the speed-up proposals).
 
-Same image and GPU as ``koh2020_modal.py``. Measures, on CUB-sized inputs:
+Measures, on CUB-sized inputs:
 
 - ``finetune``: one Inception-v3 fine-tuning step (batch 64, 299 px, SGD) in fp32, channels_last,
   bf16 autocast, both, and ``torch.compile`` -- the inner loop of ``optimize_images``.
@@ -10,35 +10,26 @@ Same image and GPU as ``koh2020_modal.py``. Measures, on CUB-sized inputs:
   vs. one forward that returns both.
 - ``head``: the sequential head phase with the concept layer recomputed per step vs. precomputed.
 - ``profile``: a frozen-backbone run of the Koh et al. anchors on the cached CUB features, with the
-  wall time split by pipeline step (cProfile cumulative times).
+  wall time split by pipeline step.
 
-    uv run modal run scripts/speedup_bench_modal.py            # micro-benchmarks (A100)
-    uv run modal run scripts/speedup_bench_modal.py::profile   # frozen CUB runs, time per step (L4)
+It needs a CUDA GPU and CUB, so it runs on Modal through ``modal_ops.py`` (which prices the worst case
+and enforces the dollar cap), after ``scripts/cub_workdir.sh`` unpacked CUB to local disk:
+
+    python scripts/modal_ops.py launch --profile a100 --max-hours 1 --approve-usd <X> --purpose "..." -- \\
+        'source scripts/cub_workdir.sh && python scripts/speedup_bench.py main'   # or: training, epoch, profile
+
+``main``, ``training`` and ``epoch`` used an A100 (``a100``), ``profile`` an L4 (``l4``). Each prints one
+JSON document. Formerly ``speedup_bench_modal.py``, a Modal app outside the cap (#92).
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import time
 from pathlib import Path
 
-import modal
-
-REPO = Path(__file__).resolve().parent.parent
-
-VOL = "/vol"
-CUB_TGZ = f"{VOL}/data/CUB_200_2011.tgz"
-
-app = modal.App("cbm-speedup-bench")
-vol = modal.Volume.from_name("cbm-koh2020", create_if_missing=True)
-image = (
-    modal.Image.debian_slim(python_version="3.12")
-    .uv_pip_install(
-        "torch==2.8.0", "torchvision==0.23.0", "numpy", "pandas", "pyyaml", "pillow"
-    )
-    .add_local_python_source("cbm_eval")
-    .add_local_dir(REPO / "configs", "/root/configs")
-)
+CUB_ROOT = "data/CUB_200_2011"  # unpacked by scripts/cub_workdir.sh
 
 
 def _timed(fn, n: int, sync) -> float:
@@ -219,23 +210,15 @@ def bench_head(epochs: int = 20) -> dict:
     return {"recompute_s_per_epoch": fit(False), "precomputed_s_per_epoch": fit(True)}
 
 
-@app.function(
-    image=image, volumes={VOL: vol}, gpu="A100-40GB", cpu=16, memory=65536, timeout=3600
-)
 def run_all() -> dict:
-    import tarfile
-
     import torch
 
     out = {"gpu": torch.cuda.get_device_name(), "torch": torch.__version__}
     out["head"] = bench_head()
     out["extract"] = bench_extract()
     out["finetune"] = bench_finetune()
-    data = Path("/root/data")
-    if Path(CUB_TGZ).exists():
-        with tarfile.open(CUB_TGZ) as t:
-            t.extractall(data)
-        out["loader"] = bench_loader(str(data / "CUB_200_2011"))
+    if Path(CUB_ROOT, "images.txt").exists():
+        out["loader"] = bench_loader(CUB_ROOT)
     return out
 
 
@@ -279,30 +262,14 @@ def _step_timers() -> tuple[dict[str, float], list]:
     return totals, undo
 
 
-@app.function(
-    image=image, volumes={VOL: vol}, gpu="L4", cpu=8, memory=32768, timeout=3600
-)
 def profile_frozen(anchor: str, device: str) -> dict:
     """A frozen-backbone run of a Koh et al. anchor (as in its ablation), timed per pipeline step;
     then the same config again on the first run's Context (what reusing it in a sweep would save)."""
-    import os
-    import tarfile
-
     from cbm_eval import pipeline
     from cbm_eval.config import load_config
 
-    work = Path("/root/work")
-    (work / "data").mkdir(parents=True, exist_ok=True)
-    with tarfile.open(CUB_TGZ) as t:
-        t.extractall(work / "data")
-    for link, target in {
-        work / "data" / "CUB_processed": Path(VOL, "data", "CUB_processed"),
-        work / ".cache": Path(VOL, "cache"),
-    }.items():
-        link.symlink_to(target)
-    os.chdir(work)
     cfg = load_config(
-        f"/root/configs/anchors/{anchor}.yaml",
+        f"configs/anchors/{anchor}.yaml",
         {
             "stages.training.finetune": None,
             "stages.training.device": device,
@@ -339,16 +306,10 @@ def profile_frozen(anchor: str, device: str) -> dict:
     return out
 
 
-@app.function(
-    image=image, volumes={VOL: vol}, gpu="A100-40GB", cpu=16, memory=65536, timeout=3600
-)
 def profile_finetune_epoch(epochs: int = 2) -> dict:
     """Epochs of the ``cub_koh2020`` fine-tuning loop on the anchor's own ``_ImageFeed`` loaders,
     split into time spent waiting for the next batch vs. computing, for train and val, under:
     the current code, bf16 + channels_last, and val images preprocessed once and kept in memory."""
-    import os
-    import tarfile
-
     import torch
     import torch.nn.functional as F
 
@@ -356,18 +317,8 @@ def profile_finetune_epoch(epochs: int = 2) -> dict:
     from cbm_eval.pipeline import PipelineBuilder
     from cbm_eval.stages.training import _ImageFeed
 
-    work = Path("/root/work")
-    (work / "data").mkdir(parents=True, exist_ok=True)
-    with tarfile.open(CUB_TGZ) as t:
-        t.extractall(work / "data")
-    for link, target in {
-        work / "data" / "CUB_processed": Path(VOL, "data", "CUB_processed"),
-        work / ".cache": Path(VOL, "cache"),
-    }.items():
-        link.symlink_to(target)
-    os.chdir(work)
     cfg = load_config(
-        "/root/configs/anchors/cub_koh2020.yaml",
+        "configs/anchors/cub_koh2020.yaml",
         {"stages.training.device": "cuda", "seed": 1},
     )
     builder = PipelineBuilder(cfg)
@@ -640,43 +591,37 @@ def bench_decoded_cache(root: str, batches: int = 60) -> dict:
     return out
 
 
-@app.function(
-    image=image, volumes={VOL: vol}, gpu="A100-40GB", cpu=16, memory=65536, timeout=3600
-)
 def training_extras() -> dict:
-    import tarfile
-
     import torch
 
     out = {"gpu": torch.cuda.get_device_name(), "frozen": bench_frozen_gpu()}
-    data = Path("/root/data")
-    with tarfile.open(CUB_TGZ) as t:
-        t.extractall(data)
-    out["loader"] = bench_decoded_cache(str(data / "CUB_200_2011"))
+    out["loader"] = bench_decoded_cache(CUB_ROOT)
     return out
 
 
-@app.local_entrypoint()
-def training():
-    print(json.dumps(training_extras.remote(), indent=1))
-
-
-@app.local_entrypoint()
-def epoch():
-    print(json.dumps(profile_finetune_epoch.remote(), indent=1))
-
-
-@app.local_entrypoint()
-def main():
-    print(json.dumps(run_all.remote(), indent=1))
-
-
-@app.local_entrypoint()
-def profile():
-    jobs = [
-        (a, d)
+def profile_all() -> list[dict]:
+    return [
+        profile_frozen(a, d)
         for a in ("cub_koh2020_independent", "cub_koh2020_sequential")
         for d in ("cpu", "cuda")
     ]
-    for r in profile_frozen.starmap(jobs):
-        print(json.dumps(r, indent=1))
+
+
+BENCHES = {
+    "main": run_all,  # micro-benchmarks (A100)
+    "training": training_extras,  # frozen concept phase on GPU, decoded-image loader (A100)
+    "epoch": profile_finetune_epoch,  # fine-tuning epoch: data wait vs compute (A100)
+    "profile": profile_all,  # frozen CUB runs, time per step (L4)
+}
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    p.add_argument("bench", nargs="?", default="main", choices=BENCHES)
+    print(json.dumps(BENCHES[p.parse_args(argv).bench](), indent=1))
+
+
+if __name__ == "__main__":
+    main()

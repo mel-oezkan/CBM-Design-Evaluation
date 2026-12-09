@@ -105,7 +105,7 @@ PROFILES = {
     "l4": Profile("L4", 8, 32, "feature extraction on CUB / Waterbirds sized sets"),
     "a10g": Profile("A10G", 8, 32, "like l4, more memory bandwidth"),
     "a100": Profile(
-        "A100-40GB", 16, 32, "fine-tuning (koh2020_modal.py's setting); ask first"
+        "A100-40GB", 16, 32, "backbone fine-tuning (Koh et al. 2020); ask first"
     ),
 }
 

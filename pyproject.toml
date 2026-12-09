@@ -19,7 +19,7 @@ hf = ["transformers>=4.40"]
 llm = ["anthropic>=0.40"]
 analysis = ["statsmodels>=0.14"]
 tracking = ["wandb>=0.30.0"]
-modal = ["modal>=1.6.1"]  # scripts/koh2020_modal.py (its container installs wandb itself)
+modal = ["modal>=1.6.1"]  # scripts/modal_ops.py, scripts/cbm_modal.py
 
 [dependency-groups]
 dev = ["pytest>=8.0", "pytest-testmon>=2.1", "ruff>=0.16.10", "pre-commit>=4.0"]

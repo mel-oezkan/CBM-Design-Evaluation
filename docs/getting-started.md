@@ -262,8 +262,10 @@ volume:
   covers the dataset and the backbone, not the code. A branch that changes feature extraction
   without changing `cache_key()` writes entries that other branches then read.
 - The volume holds `data/CUB_200_2011.tgz` and the authors' split `data/CUB_processed/`, not the
-  unpacked images. A CUB command unpacks the archive first. The dataset cache key contains the
-  resolved root, so the caches that `scripts/koh2020_modal.py` filled do not hit.
+  unpacked images. Run a CUB command after `source scripts/cub_workdir.sh`: it unpacks the images
+  to local disk in `/root/work` (see [the Koh et al. 2020 reproduction](koh2020_reproduction.md)).
+  The dataset cache key contains the resolved root, so a CUB feature cache filled outside
+  `/root/work` does not hit inside it.
 - Result rows written on Modal have `git_commit: null` (#46). The launch's `launch.json` records the
   commit, the branch and whether the working tree was dirty.
 
@@ -272,11 +274,10 @@ uv run python scripts/modal_ops.py launch --profile cpu --max-hours 0.25 --appro
     --purpose "smoke test" -- cbm-eval run configs/anchors/synthetic.yaml --seeds 0
 ```
 
-!!! warning "Scripts that bypass the cap"
-    `scripts/koh2020_modal.py`, `scripts/speedup_bench_modal.py` and `scripts/cache_prune_modal.py`
-    are older Modal apps. They set their own GPUs and timeouts (up to 24 h on an A100) and do not
-    go through `modal_ops.py`, so nothing checks their cost. Get the owner's approval of a dollar
-    estimate before you `modal run` one of them.
+`scripts/cbm_modal.py` is the only Modal app in the repository, and `modal_ops.py launch` is the
+only way to start it; a test keeps it that way. The older apps that set their own GPUs and timeouts
+(`koh2020_modal.py`, `speedup_bench_modal.py`, `cache_prune_modal.py`) are now launch commands (#92):
+see the Koh et al. 2020 reproduction, `scripts/speedup_bench.py` and [Data](data.md).
 
 ## Next steps
 

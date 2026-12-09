@@ -98,9 +98,10 @@ also deletes `.partial` files older than `--unused-days`, anywhere in the cache.
 | Patch features | ~4–5 GB per backbone | yes |
 | LLM, VLM, ConceptNet, Grounding DINO | small; costly to rebuild | no |
 
-On Modal, `scripts/cache_prune_modal.py` prunes the volume's cache once a day while it is deployed
-(`uv run modal deploy scripts/cache_prune_modal.py`), and `scripts/koh2020_modal.py` prunes once
-before each launch.
+On Modal, prune the volume's cache with a launch (`--max-hours 0.1` on the `cpu` profile costs about
+$0.03 at most): `uv run python scripts/modal_ops.py launch --profile cpu --max-hours 0.1 --approve-usd 0.04
+--purpose "cache prune" -- cbm-eval cache prune`. The Koh et al. 2020 launches prune once before they
+run.
 
 `llm` and `vlm` discovery call Claude (`claude-opus-5-5` by default; override with `model:`). Server-side
 refusal fallback is enabled. Credentials come from `ANTHROPIC_API_KEY` or an `ant auth login` profile.

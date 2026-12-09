@@ -10,7 +10,7 @@ Cache files are written to a ``<file>.<token>.partial`` sibling and renamed when
 (``utils.atomic_path``). A write killed mid-way (a Modal timeout) leaves only that ``.partial`` file,
 which no run reads; ``prune`` deletes the ones older than ``unused_days`` anywhere in the cache.
 
-Standard library only, so a minimal container (``scripts/cache_prune_modal.py``) can run it.
+Standard library only, so any minimal container can run it.
 """
 
 from __future__ import annotations
