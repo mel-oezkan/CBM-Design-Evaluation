@@ -238,3 +238,14 @@ def test_decoded_batches_feed_the_aux_tap():
             .forward_aux(x.contiguous(memory_format=torch.channels_last))
         )
     assert final.shape == (2, bb.dim) and aux.shape == (2, bb.aux_dim)
+
+
+def test_decoded_augmentation_warns_once_that_its_settings_are_fixed(caplog):
+    from cbm_eval.backbones import inception
+
+    inception._warn_fixed_augmentation.cache_clear()
+    bb = inception.InceptionBackbone(weights=None, image_size=64)
+    with caplog.at_level("WARNING", logger=inception.__name__):
+        for seed in range(2):
+            bb.augment_batch(_images(), torch.Generator().manual_seed(seed))
+    assert [r.message.count("KOH_") for r in caplog.records] == [1]

@@ -250,8 +250,12 @@ colour jitter from the same distributions as
 `train_transform`, from a generator seeded by the run's seed, so a run repeats exactly and no
 longer depends on `num_workers`. The pixels differ from the PIL path: `roi_align` resamples the
 crop, and the jitter runs after the crop (see `backbones/augment.py`). These options, and
-`compile` (other rounding, other dropout draws), therefore change results. `configs/ablations/cub_koh2020_speed.yaml` compares them with the original path
-over three seeds; the anchors keep the original path until then.
+`compile` (other rounding, other dropout draws), therefore change results.
+`configs/ablations/cub_koh2020_speed.yaml` compares them with the original path over three seeds;
+the anchors keep the original path until then.
+
+The augmentation settings are Koh et al.'s (`KOH_*` in `backbones/augment.py`). No config key
+changes them yet, and the first decoded batch logs a warning that says so.
 
 ## Auxiliary concept head
 

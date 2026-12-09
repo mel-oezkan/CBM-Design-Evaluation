@@ -16,6 +16,8 @@ the same augmentation to decoded batches on the training device (finetune ``inpu
 from __future__ import annotations
 
 import copy
+import functools
+import logging
 
 import torch
 import torch.nn.functional as F
@@ -27,6 +29,8 @@ from ..utils import rng_preserved
 from . import augment
 from .augment import KOH_BRIGHTNESS, KOH_RATIO, KOH_SATURATION, KOH_SCALE
 from .base import Backbone
+
+log = logging.getLogger(__name__)
 
 _IMAGENET = ((0.485, 0.456, 0.406), (0.229, 0.224, 0.225))
 _TRUNK = (
@@ -105,6 +109,16 @@ class InceptionEncoder(nn.Module):
         return self.dropout(final), self.aux(mid)
 
 
+@functools.cache
+def _warn_fixed_augmentation() -> None:
+    """Log once per process: the decoded path's augmentation settings are not configurable yet."""
+    log.warning(
+        "finetune `input: decoded` augments with Koh et al.'s fixed settings (backbones/augment.py "
+        "KOH_*: brightness 32/255, saturation (0.5, 1.5), crop scale (0.08, 1.0), ratio (3/4, 4/3)). "
+        "No config key changes them yet."
+    )
+
+
 @BACKBONES.register("inception")
 class InceptionBackbone(Backbone):
     """``weights`` is a torchvision ``Inception_V3_Weights`` name; they load on first use.
@@ -164,6 +178,7 @@ class InceptionBackbone(Backbone):
 
     def augment_batch(self, images, g):
         """``train_transform`` as tensor operations on a decoded batch (see ``backbones.augment``)."""
+        _warn_fixed_augmentation()
         return augment.batch_augment(
             images, self.kw["image_size"], self.norm.mean, self.norm.std, g
         )
