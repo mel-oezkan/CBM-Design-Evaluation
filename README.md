@@ -47,7 +47,7 @@ per-config means and the effect of each design choice with confidence intervals.
 | Training | `independent`, `sequential`, `joint` (+ `*_weighted`); options `finetune:`, `aux:` |
 
 - **Datasets:** Waterbirds, CUB, MetaShift, CIFAR-10 / CIFAR-100, synthetic
-- **Backbones:** OpenCLIP, DINOv2, ResNet, Inception-v3, toy
+- **Backbones:** OpenCLIP, DINOv2, ResNet, Inception-v3, VGG, toy
 - **Evaluation:** distribution shift (worst-group accuracy), concept accuracy, leakage,
   localization, part localization, faithfulness
 
