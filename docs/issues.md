@@ -5,6 +5,10 @@ Rules for the GitHub issues that AI coding sessions (and people) open in this re
 doesn't fix. This page says *how*. A good issue lets a fresh session, with no memory of the
 conversation that found the problem, reproduce it and decide on a fix without asking anyone.
 
+Issues are also where future work lives before anyone decides to do it: an `idea` issue
+(see [Ideas](#body-ideas-future-work-not-yet-decided)). You and every session discuss it in its
+comments, so the thought trail stays in one place.
+
 ## Before filing
 
 1. **Reproduce it.** Run the reproduction you are about to paste and copy its real output. If you
@@ -176,6 +180,55 @@ Same rule as for problems.
 If the task belongs to a tracker (e.g. #12), add a **Picking this up** section like #43's and
 attach it as a sub-issue (see [Commands](#commands)).
 
+## Body: ideas (future work, not yet decided)
+
+An idea is future work that nobody has decided to do: a study direction, a speed-up for runs
+that are not planned, a parked PR. It has no "Done when" yet. Its job is to collect the reasons
+for and against it, and to show how it connects to other work.
+
+```markdown
+> **Abstract:** <at most 40 words: the idea and what it would give the study.>
+
+| Type | Component | Changes results? | Status |
+|---|---|---|---|
+| idea | `<name>` or area | no / yes: <runs> / unknown | open / parked: <until what> |
+
+<A diagram or table: how the idea connects to issues, PRs and stages.>
+
+### Why
+What it gives the study. At most 3 sentences.
+
+### Connects to
+#N, PR #M, each with one line on how. Or "Nothing yet."
+
+### Open questions
+- the questions to answer before this becomes a task
+
+### Worth doing when
+The trigger: a result, a budget, a need. Example: "The Koh fine-tuning runs are back in the plan."
+
+### Cost (if known)
+Effort and Modal dollars, each with its source. Or "Not estimated."
+```
+
+Rules for ideas:
+
+- **Search first.** `gh issue list --state all -l idea` and `--search`. Add to an existing idea
+  instead of opening a second one.
+- **Discuss in comments.** One comment per contribution: your position first, then the
+  evidence (numbers with their source, links to code or runs). Mark guesses as guesses.
+- **The owner decides.** A session changes an idea's state only when the owner says so in the
+  conversation:
+
+| Decision | What to do |
+|---|---|
+| do it | Replace `idea` with a type label, rewrite the body as a [task](#body-tasks-features-refactors-tracker-items), attach it to a tracker if it belongs to one |
+| park it | Keep it open; set *Status* to `parked: <until what>` and fill *Worth doing when* |
+| drop it | Close it with a one-line comment that gives the reason |
+
+- **Before you propose future work** to the owner, read the open ideas. Your proposal may
+  already exist, or depend on one.
+
 ## Evidence and accuracy
 
 - **Verified vs suspected.** Everything stated as fact must have been observed in this session:
@@ -198,7 +251,8 @@ Use only labels that already exist (`gh label list`); never create new ones.
 
 - **Exactly one type label:** `bug` (behaviour is wrong, or code and docs disagree),
   `enhancement` (new capability, or correct output that costs extra work, e.g. a cache key
-  that is stricter than needed), `documentation` (docs only, code is right), or `question`.
+  that is stricter than needed), `documentation` (docs only, code is right), `question`, or
+  `idea` (future work, not yet decided; see [Ideas](#body-ideas-future-work-not-yet-decided)).
 - **`needs-decision`** when the fix requires a choice only the owner can make (a default, a
   dependency, a licence, an API). Say in the body exactly what needs deciding and list the options.
 - **Priority / effort labels** (`p1-blocker` … `p4-contributors`, `oss-readiness`) only when
@@ -212,6 +266,7 @@ Use only labels that already exist (`gh label list`); never create new ones.
 - Close, reopen, retitle or edit the body of an issue it did not open in this session. Comment
   instead. Closing happens through `Closes #N` in a merged PR.
 - File speculative wish lists, style nits, or "consider refactoring X" with no concrete problem.
+  Future work with a reason behind it is an `idea` issue, in the idea layout.
 - Propose changing a default or a variant's behaviour in place without spelling out the
   results impact. That is what silently invalidates `run_id`s.
 - Open more than one issue for the same root cause because it shows up in several places; list
@@ -262,7 +317,7 @@ Fields of `issues/N`. Take them from the issue's abstract and key-facts table:
 | `abstract` | the issue's abstract, as written |
 | `effect` | the *Changes results?* cell, written as a sentence |
 | `labels` | the GitHub labels, as a list |
-| `cluster` | a theme id from `clusters/`: `release`, `library`, `bugs`, `validation`, `results`, `koh`, `interventions`, `datasets`, `anchors` |
+| `cluster` | a theme id from `clusters/`: `release`, `library`, `bugs`, `validation`, `results`, `koh`, `interventions`, `datasets`, `anchors`, `ideas` (every `idea` issue) |
 | `section` | the tracker section (`p1` … `p4`, `other`), or leave it out if the issue is not in tracker #12 |
 | `state` | `"open"` |
 | `slot` | optional; the position inside the theme box. Leave it out to put the issue at the end. |
