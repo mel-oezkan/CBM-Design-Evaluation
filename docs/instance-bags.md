@@ -280,10 +280,13 @@ uv run cbm-eval sweep configs/ablations/waterbirds_segmil.yaml --dry-run    # 33
 
 Segmentation is the expensive step, so it is cached in two layers. Masks go to
 `.cache/segments/` and depend on the dataset, the segmenter settings and, for grounded sources, the
-filtered concept set, but not on the backbone. Segment features go to `.cache/instances/`, one
-entry per backbone. Varying the head, loss or alignment therefore reuses both caches. Any change to
-discovery or filtering re-segments the dataset, except for `sam_grid`, which doesn't depend on the
-concepts.
+filtered concept set. With `top_k`, they also depend on the teacher that ranks the concepts per
+image: its weights and its text template (`Backbone.text_key()`, e.g. CLIP's `template`). Without a
+`teacher:` key, a backbone with a text encoder is the teacher, so then the masks depend on the
+backbone too. Otherwise they don't depend on the backbone. Segment features go to
+`.cache/instances/`, one entry per backbone. Varying the head, loss or alignment therefore reuses
+both caches. Any change to discovery or filtering re-segments the dataset, except for `sam_grid`,
+which doesn't depend on the concepts.
 
 ## 7. Record the gaps
 
