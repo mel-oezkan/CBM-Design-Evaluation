@@ -103,17 +103,54 @@ def test_worst_case_includes_overhead():
 
 
 @pytest.mark.parametrize(
-    "approve, credit_left, allow, n_problems",
+    "approve, credit_left, reserved_usd, untracked, n_problems",
     [
-        (None, 30, False, 1),  # no approval at all
-        (0.5, 30, False, 1),  # approval below the worst case
-        (2.0, 30, False, 0),  # approved, within the credit
-        (2.0, 0.5, False, 1),  # approved, but it would be billed
-        (2.0, 0.5, True, 0),  # approved, billing agreed
+        (None, 30, 0, (), 1),  # no approval at all
+        (0.5, 30, 0, (), 1),  # approval below the worst case
+        (2.0, 30, 0, (), 0),  # approved, within the credit
+        (2.0, 0.5, 0, (), 1),  # approved, but it would be billed: always refused
+        (
+            2.0,
+            1.5,
+            1.0,
+            (),
+            1,
+        ),  # fits the credit left, not after recent launches' worst cases
+        (2.0, 30, 0, ("ap-x",), 1),  # an app without a bound is running
     ],
 )
-def test_check_launch(approve, credit_left, allow, n_problems):
-    assert len(ops.check_launch(1.0, approve, credit_left, allow)) == n_problems
+def test_check_launch(approve, credit_left, reserved_usd, untracked, n_problems):
+    problems = ops.check_launch(1.0, approve, credit_left, reserved_usd, untracked)
+    assert len(problems) == n_problems
+
+
+def test_no_billing_override():
+    # the owner's rule: Modal spend never goes beyond the free credit
+    with pytest.raises(SystemExit):
+        ops.main(["launch", "--allow-billing", "--profile", "cpu", "--max-hours", "1"])
+
+
+def test_credit_env_can_lower_the_ceiling_never_raise_it(monkeypatch):
+    monkeypatch.setenv("CBM_MODAL_CREDIT", "100")
+    assert ops._credit() == ops.CREDIT_CEILING == 30
+    monkeypatch.setenv("CBM_MODAL_CREDIT", "10")
+    assert ops._credit() == 10
+
+
+def test_reserved_counts_launches_that_may_still_spend():
+    now = datetime(2026, 12, 9, 12, tzinfo=timezone.utc)
+
+    def launch(hours_ago, max_hours, worst):
+        started = (now - timedelta(hours=hours_ago)).isoformat()
+        return {"started": started, "max_hours": max_hours, "worst_usd": worst}
+
+    window = ops.OVERHEAD_HOURS + ops.BILLING_LAG_HOURS
+    ledger = [
+        launch(0.5, 1, 2.0),  # still inside its timeout
+        launch(1 + window - 0.1, 1, 3.0),  # ended, but maybe not billed yet
+        launch(1 + window + 0.1, 1, 5.0),  # billed: in the summary already
+    ]
+    assert ops.reserved(ledger, now) == pytest.approx(5.0)
 
 
 def test_app_cost_sums_only_that_app():
@@ -169,6 +206,7 @@ def test_launch_refuses_without_approval(monkeypatch, tmp_path):
     monkeypatch.setattr(
         ops, "_status", lambda credit: ops.month_status(NOVEMBER, credit)
     )
+    monkeypatch.setattr(ops, "_apps", lambda: {})
     monkeypatch.setenv("CBM_MODAL_LEDGER", str(tmp_path / "ledger.jsonl"))
     with pytest.raises(SystemExit, match="no --approve-usd"):
         ops.main(

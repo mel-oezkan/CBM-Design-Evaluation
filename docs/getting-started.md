@@ -233,13 +233,19 @@ plan ──> owner approval ──> launch ──> watch ──> fetch
 | Step | Command | What it does |
 |---|---|---|
 | 1. Plan | `budget`, `rates`, `estimate --profile l4 --max-hours 1 --hours 0.3` | Shows the spend this month, the free credit left, the $/h of each profile, and the expected and worst-case cost of the launch. |
-| 2. Owner approval | (none) | The owner reads the estimate and approves a dollar cap. Above the free credit, the owner must also agree to billing. |
-| 3. Launch | `launch --profile l4 --max-hours 1 --approve-usd 1.60 --purpose "#86" -- <command>` | Refuses if the worst case is above `--approve-usd`, or above the free credit without `--allow-billing`. Otherwise it starts the container, detached, and writes one line to the ledger. |
+| 2. Owner approval | (none) | The owner reads the estimate and approves a dollar cap. |
+| 3. Launch | `launch --profile l4 --max-hours 1 --approve-usd 1.60 --purpose "#86" -- <command>` | Refuses if the worst case is above `--approve-usd`, or above the free credit available. Otherwise it starts the container, detached, and writes one line to the ledger. |
 | 4. Watch | `watch <launch_id> [--every 10]` | Shows the state (`pending`, `running`, `finished`, `failed`), the cost so far and the share of the cap used. |
 | 5. Fetch | `fetch <launch_id>` | Downloads the log, `results/` and `runs/` of the launch to `results/modal/<launch_id>/`. |
 
 Run each command as `uv run python scripts/modal_ops.py <command>`. `ledger` lists every launch
 with its worst case and its billed cost.
+
+Total Modal spend never goes beyond the $30 monthly free credit; no flag overrides this. The credit
+available to a launch is the credit left in `modal billing summary` minus the worst case of every
+launch that may still spend or is not billed yet (started less than its timeout + 0.1 h + 2 h ago,
+because Modal bills by the hour). `launch` also refuses while an app that it did not start is
+running, since that app's cost has no bound. `$CBM_MODAL_CREDIT` can lower the $30, never raise it.
 
 The worst case is `(max_hours + 0.1 h) × hourly rate` of the profile. The 0.1 h is the container's
 start (`STARTUP_TIMEOUT_S`, 300 s) plus its idle scale-down (`SCALEDOWN_WINDOW_S`, 60 s) in

@@ -7,8 +7,10 @@ Every launch prices its **worst case** before anything starts:
 The hourly rate comes from the live ``modal billing rates`` (GPU + CPU cores + memory GiB). The worst case
 is a real bound: the container's ``timeout`` is ``max_hours``, its CPU and memory are hard limits, it gets
 no retries and at most one container, so Modal stops it even if the Mac that launched it is off.
-``launch`` refuses unless ``--approve-usd`` covers the worst case, and refuses to go beyond the monthly
-free credit unless ``--allow-billing`` is also given. Both flags stand for a decision of the user.
+``launch`` refuses unless ``--approve-usd`` (the user's decision) covers the worst case, and refuses any
+launch that could push this month's spend past the free credit. There is no override: Modal spend never
+goes beyond the credit. Launches whose cost the billing summary may not show yet (Modal bills by the hour)
+count with their full worst case, so two launches cannot together go past it either.
 
     python scripts/modal_ops.py budget                        # this month: spend, credit left, running apps
     python scripts/modal_ops.py rates                         # $/h of every profile
@@ -22,7 +24,7 @@ free credit unless ``--allow-billing`` is also given. Both flags stand for a dec
 Run it with the project environment (``uv run python scripts/modal_ops.py ...``); only ``launch``,
 ``watch`` and ``fetch`` import ``modal``. The ledger (one JSON line per launch) lives outside the repo, at
 ``$CBM_MODAL_LEDGER`` or ``~/.local/state/cbm-eval/modal-ledger.jsonl``, so every worktree shares it.
-The monthly free credit is ``$CBM_MODAL_CREDIT`` (default 30, the Starter plan's).
+The monthly free credit is $30 (the Starter plan's); ``$CBM_MODAL_CREDIT`` can lower it, never raise it.
 """
 
 from __future__ import annotations
@@ -60,9 +62,12 @@ def _app_constants(path: Path = REPO / "scripts" / "cbm_modal.py") -> dict[str, 
 # case. Derived from the values the container really gets, so changing them there cannot break the cap.
 _APP = _app_constants()
 OVERHEAD_HOURS = (_APP["STARTUP_TIMEOUT_S"] + _APP["SCALEDOWN_WINDOW_S"]) / 3600
-# Modal reports only the credit used, not the plan's grant, so the grant is configured: $CBM_MODAL_CREDIT
-# overrides this Starter-plan default. If it is too high, `billed` in `budget` shows real charges at once.
-DEFAULT_CREDIT = 30.0
+# The Starter plan's monthly free credit, and the hard ceiling of all Modal spend: the owner's rule is that
+# nothing is ever billed beyond it. Modal reports only the credit used, not the grant, so it is configured
+# here; $CBM_MODAL_CREDIT can lower it (to keep a reserve), never raise it.
+CREDIT_CEILING = 30.0
+# How long after a launch ends its cost may still be missing from `modal billing summary` (hourly billing).
+BILLING_LAG_HOURS = 2.0
 
 
 @dataclass(frozen=True)
@@ -129,10 +134,26 @@ def month_status(summary: dict, credit: float) -> dict[str, float]:
     }
 
 
+def reserved(ledger: list[dict], now: datetime) -> float:
+    """Worst cases of launches that may still spend, or whose spend the billing summary may not show yet:
+    started less than ``max_hours + OVERHEAD_HOURS + BILLING_LAG_HOURS`` ago. Counted as if already spent."""
+    return sum(
+        e["worst_usd"]
+        for e in ledger
+        if now
+        < datetime.fromisoformat(e["started"])
+        + timedelta(hours=e["max_hours"] + OVERHEAD_HOURS + BILLING_LAG_HOURS)
+    )
+
+
 def check_launch(
-    worst: float, approve_usd: float | None, credit_left: float, allow_billing: bool
+    worst: float,
+    approve_usd: float | None,
+    credit_left: float,
+    reserved_usd: float = 0.0,
+    untracked: tuple[str, ...] = (),
 ) -> list[str]:
-    """Reasons to refuse a launch (empty: go)."""
+    """Reasons to refuse a launch (empty: go). ``untracked``: running apps not launched through this tool."""
     problems = []
     if approve_usd is None:
         problems.append(
@@ -143,10 +164,18 @@ def check_launch(
             f"worst case ${worst:.2f} exceeds the approved ${approve_usd:.2f}: lower --max-hours, pick a "
             f"cheaper profile, or ask the user to approve ${worst:.2f}"
         )
-    if worst > credit_left and not allow_billing:
+    available = credit_left - reserved_usd
+    if worst > available:
         problems.append(
-            f"worst case ${worst:.2f} exceeds the free credit left this month (${credit_left:.2f}); the "
-            f"rest would be billed. Ask the user, then pass --allow-billing"
+            f"worst case ${worst:.2f} exceeds the free credit available (${available:.2f}: ${credit_left:.2f} "
+            f"left this month - ${reserved_usd:.2f} reserved by recent launches). Modal spend never goes beyond "
+            f"the ${CREDIT_CEILING:.0f} credit: lower --max-hours, pick a cheaper profile, or wait until recent "
+            f"launches are billed (or for next month)"
+        )
+    if untracked:
+        problems.append(
+            f"apps not launched through modal_ops are running ({', '.join(untracked)}); their cost has no "
+            f"bound, so the credit cannot be guaranteed. Wait for them to end, or ask the user to stop them"
         )
     return problems
 
@@ -286,7 +315,17 @@ def _git() -> dict:
 
 
 def _credit() -> float:
-    return float(os.environ.get("CBM_MODAL_CREDIT", DEFAULT_CREDIT))
+    return min(
+        CREDIT_CEILING, float(os.environ.get("CBM_MODAL_CREDIT", CREDIT_CEILING))
+    )
+
+
+def _headroom(apps: dict[str, dict]) -> tuple[dict[str, float], float, tuple[str, ...]]:
+    """This month's status, the reserved worst cases, and the running apps the ledger does not know."""
+    ledger = _ledger()
+    ours = {e["app_id"] for e in ledger}
+    untracked = tuple(i for i, x in apps.items() if _is_running(x) and i not in ours)
+    return _status(_credit()), reserved(ledger, _now()), untracked
 
 
 def _now() -> datetime:
@@ -306,13 +345,17 @@ def cmd_rates(a) -> None:
 
 
 def cmd_budget(a) -> None:
-    s = _status(_credit())
+    apps = _apps()
+    s, res, _ = _headroom(apps)
     print(
         f"this month: metered ${s['metered']:.2f}, counted against credit ${s['counted']:.2f}, "
         f"credit left ${s['credit_left']:.2f} of ${s['credit']:.0f}, billed ${s['billed']:.2f}"
     )
+    print(
+        f"reserved by recent launches: ${res:.2f}; available for a new launch: ${s['credit_left'] - res:.2f}"
+    )
     ours = {e["app_id"]: e for e in _ledger()}
-    running = [x for x in _apps().values() if _is_running(x)]
+    running = [x for x in apps.values() if _is_running(x)]
     if not running:
         print("running apps: none")
     for x in running:
@@ -330,7 +373,7 @@ def cmd_budget(a) -> None:
 def cmd_estimate(a) -> None:
     rates, p = _rates(), PROFILES[a.profile]
     worst = worst_case(p, rates, a.max_hours)
-    s = _status(_credit())
+    s, res, untracked = _headroom(_apps())
     print(
         f"profile {a.profile}: ${p.hourly(rates):.3f}/h ({p.gpu or 'no GPU'}, {p.cpu:g} CPU, {p.memory_gib} GiB)"
     )
@@ -339,9 +382,14 @@ def cmd_estimate(a) -> None:
     print(
         f"worst case: timeout {a.max_hours:g} h + {OVERHEAD_HOURS:g} h overhead -> ${worst:.2f}"
     )
-    beyond = max(0.0, worst - s["credit_left"])
+    available = s["credit_left"] - res
+    fits = (
+        "fits"
+        if worst <= available and not untracked
+        else "does NOT fit: launch would be refused"
+    )
     print(
-        f"free credit left: ${s['credit_left']:.2f}; billed beyond it in the worst case: ${beyond:.2f}"
+        f"free credit available: ${available:.2f} (${s['credit_left']:.2f} left - ${res:.2f} reserved); {fits}"
     )
 
 
@@ -351,9 +399,9 @@ def cmd_launch(a) -> None:
     command = " ".join(a.command)
     rates, p = _rates(), PROFILES[a.profile]
     worst = worst_case(p, rates, a.max_hours)
-    status = _status(_credit())
+    status, res, untracked = _headroom(_apps())
     if problems := check_launch(
-        worst, a.approve_usd, status["credit_left"], a.allow_billing
+        worst, a.approve_usd, status["credit_left"], res, untracked
     ):
         raise SystemExit("Refused:\n- " + "\n- ".join(problems))
     launch_id = _now().strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
@@ -370,7 +418,7 @@ def cmd_launch(a) -> None:
         "approve_usd": a.approve_usd,
         "expected_hours": a.hours,
         "credit_left_before": round(status["credit_left"], 4),
-        "allow_billing": a.allow_billing,
+        "reserved_before": round(res, 4),
         "secrets": a.secret,
         "git": _git(),
     }
@@ -532,11 +580,6 @@ def main(argv: list[str] | None = None) -> None:
         "--approve-usd",
         type=float,
         help="the dollar cap the user approved (>= the worst case)",
-    )
-    la.add_argument(
-        "--allow-billing",
-        action="store_true",
-        help="the user agreed to spend beyond the free credit",
     )
     la.add_argument(
         "--purpose",
