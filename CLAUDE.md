@@ -212,6 +212,11 @@ Simplified Technical English (short active sentences, one name per thing). In sh
 Then link the issue in your reply to the user, and in the PR or commit where the problem came up.
 Also add it to the issue map, and mark closed issues there (`docs/issues.md`, *Update the issue map*).
 
+Future work that nobody has decided to do (a study direction, a parked PR) is an `idea` issue
+(`docs/issues.md`, *Ideas*). Before you propose future work, read `gh issue list -l idea`; add to an
+existing idea in its comments instead of opening a second one. Only the owner decides to do,
+park or drop an idea.
+
 ## Style
 
 Match the surrounding code: `from __future__ import annotations`, type hints, module docstrings,
