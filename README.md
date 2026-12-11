@@ -49,7 +49,7 @@ per-config means and the effect of each design choice with confidence intervals.
 - **Datasets:** Waterbirds, CUB, MetaShift, CIFAR-10 / CIFAR-100, synthetic
 - **Backbones:** OpenCLIP, DINOv2, ResNet, Inception-v3, toy
 - **Evaluation:** distribution shift (worst-group accuracy), concept accuracy, leakage,
-  localization, part localization, faithfulness
+  localization, part localization, faithfulness, and a linear-probe baseline
 
 Ready-made configs live in [`configs/anchors/`](configs/anchors) (including the
 [Koh et al. 2020 reproduction](docs/koh2020_reproduction.md), SEG-MIL-CBM and the CUB discovery study,

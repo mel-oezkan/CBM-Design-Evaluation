@@ -19,6 +19,18 @@ def group_accuracies(
     }
 
 
+def split_accuracies(pred: torch.Tensor, fs, split: str) -> dict[str, float]:
+    """``<split>.acc`` and, when the split has groups, per-group, worst-group and mean group accuracy."""
+    out = {f"{split}.acc": float((pred == fs.labels).float().mean())}
+    if fs.groups is not None:
+        accs = group_accuracies(pred, fs.labels, fs.groups)
+        for g, a in accs.items():
+            out[f"{split}.group{g}_acc"] = a
+        out[f"{split}.wga"] = min(accs.values())
+        out[f"{split}.mean_group_acc"] = sum(accs.values()) / len(accs)
+    return out
+
+
 def logit(p: float, eps: float = 1e-4) -> float:
     p = min(max(p, eps), 1 - eps)
     return math.log(p / (1 - p))
@@ -53,16 +65,8 @@ class ShiftEvaluator(Evaluator):
     def evaluate(self, cbm, ctx):
         out: dict[str, float] = {}
         for s in self.splits:
-            fs = ctx.split(s)
             x, bag = ctx.inputs(s)
-            pred = cbm.predict(x, bag=bag)[0].argmax(1)
-            out[f"{s}.acc"] = float((pred == fs.labels).float().mean())
-            if fs.groups is not None:
-                accs = group_accuracies(pred, fs.labels, fs.groups)
-                for g, a in accs.items():
-                    out[f"{s}.group{g}_acc"] = a
-                out[f"{s}.wga"] = min(accs.values())
-                out[f"{s}.mean_group_acc"] = sum(accs.values()) / len(accs)
+            out |= split_accuracies(cbm.predict(x, bag=bag)[0].argmax(1), ctx.split(s), s)
         if self.baseline is not None:
             out["effective_robustness"] = effective_robustness(
                 out[self.id_metric],

@@ -98,7 +98,7 @@ patch features.
 | Pipeline builder | `pipeline.py` (+ `registry.py`, `context.py`) |
 | Stage modules | `stages/` — one ABC per stage in `stages/base.py` |
 | Trained CBM | `model.py` — weights + cached concept scores, saved to `runs/<run_id>-s<seed>/` |
-| Evaluation suite | `evaluation/` — `shift`, `concepts`, `leakage`, `localization`, `keypoint_distance`, `part_iou`, `faithfulness` |
+| Evaluation suite | `evaluation/` — `shift`, `concepts`, `leakage`, `localization`, `keypoint_distance`, `part_iou`, `faithfulness`, `linear_probe` |
 | Results store | `results.py` — JSONL, one row per (run_id, seed) |
 | Analysis | `analysis.py` — seed aggregation, effects models, per-arm comparisons with t intervals (JSON for a results page), Pareto frontiers, effective robustness |
 
