@@ -1,0 +1,49 @@
+# S2 of the CUB encoder study, "backbone ladder": does a better frozen backbone give better concepts,
+# and only through better species recognition? Study plan: https://claude.ai/artifact/33KpTj6Mfhq4697FGkgQRr
+#
+# S1 (scripts/species_shortcut.py, Modal launch 20261211-201501-53a4) found that x -> c on CUB is species
+# recognition plus a lookup: species explains 74-75% of the predicted-concept variance against 29% of
+# the photo labels', and within-species AUROC for the photo label is 0.534 (Koh et al.) and 0.568
+# (VGG16). S2 asks whether that holds for every backbone, or whether one carries attribute information
+# beyond the species. One run per backbone gives one point: concept quality against species accuracy.
+#
+# Fixed in every arm: all 200 classes, the 112 `koh` concepts on the authors' split (as the Koh
+# anchors), frozen features, a linear concept probe (`scores` generation, human alignment) and a
+# linear head, trained sequentially to convergence (`epochs: 2000` with the default early stopping,
+# patience 10 on validation loss, as cub_agreement_converged.yaml).
+#
+# Per backbone, read:
+#   - species accuracy without a bottleneck: `linear_probe.test.acc` (the x-axis);
+#   - concept quality: `concepts.*` (accuracy, AUROC), and `evidence.test.photo_error` /
+#     `species_error` / `follow_photo*` against the per-image worker labels;
+#   - task accuracy through the bottleneck: `shift.test.acc`;
+#   - S1 on the run: `scripts/species_shortcut.py --run-dir <run>` on its `concept_scores.pt`
+#     (within-species AUROC, implied vs direct concepts).
+#
+# Needs, before it runs (none is on main yet):
+#   - `linear_probe` evaluator: branch feat/70-linear-probe (#70, option A suffices here: one run per
+#     backbone, so the probe is fitted once per backbone and seed);
+#   - `evidence` evaluator: branch feat/cub-agreement-subsets;
+#   - `vgg` backbone (ablation only): branch feat/vgg-backbone.
+#
+# Known gaps:
+#   - Each backbone keeps its own input size and normalization (CLIP 224, DINOv2 224, ResNet-50 224,
+#     VGG16 224, Inception-v3 299), so the ladder compares backbones as published, not at one resolution.
+#   - Photo labels count "guessing" votes; `evidence` uses only parts the worker saw.
+name: cub_encoder_s2
+dataset: {name: cub, root: data/CUB_200_2011, majority_vote: koh, split_dir: data/CUB_processed/class_attr_data_10}
+backbone: {name: clip, model: ViT-B-16, pretrained: openai}
+stages:
+  discovery: {name: dataset}
+  filtering: [{name: rules, remove_class_names: false, max_words: 10}]
+  generation: {name: scores}
+  alignment: {name: human}
+  predictor: {name: dense}
+  training: {name: sequential, epochs: 2000}
+evaluation:
+  - {name: shift}
+  - {name: concepts}
+  - {name: evidence}
+  - {name: leakage}
+  - {name: linear_probe}
+paths: {cache: .cache, runs: runs/cub_encoder_s2, results: results/cub_encoder_s2.jsonl}

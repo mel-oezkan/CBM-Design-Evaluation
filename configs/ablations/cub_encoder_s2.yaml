@@ -1,0 +1,12 @@
+# S2 of the CUB encoder study: the same frozen sequential CBM on five ImageNet-era and self-supervised
+# backbones (the anchor is CLIP ViT-B/16). See configs/anchors/cub_encoder_s2.yaml for what to read
+# and what must merge first. 5 backbones x 3 seeds = 15 runs; features are extracted once per backbone.
+anchor: ../anchors/cub_encoder_s2.yaml
+mode: ofat
+seeds: [0, 1, 2]
+factors:
+  backbone:
+    - {name: inception}                                              # Inception-v3, ImageNet, 299 px (Koh et al.'s backbone)
+    - {name: resnet, model: resnet50}                                # ResNet-50, ImageNet (torchvision DEFAULT weights)
+    - {name: vgg, model: vgg16, weights: IMAGENET1K_V1, image_size: 224}  # VGG16 fc7, ImageNet (as the S1 VGG16 run)
+    - {name: dinov2, model: dinov2_vitb14}                           # DINOv2 ViT-B/14, self-supervised
