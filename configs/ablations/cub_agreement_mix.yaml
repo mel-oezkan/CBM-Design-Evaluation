@@ -1,0 +1,18 @@
+# Agreement study on CUB, fixed class count: 20 classes, with 25%, 50% or 75% taken from the
+# low-agreement block. The 0% and 100% points are `top-20` and `low-20` in
+# cub_agreement_converged.yaml (same settings), so together they vary agreement at a fixed count.
+# Mixes take the highest-agreement top classes and the lowest-agreement low classes (ranking from
+# scripts/cub_agreement.py). Distinct class vectors on the 16 concepts: 18, 18, 19.
+# 3 sets x 2 label levels x 2 training schemes = 12 configurations x 3 seeds = 36 runs.
+anchor: ../anchors/cub_agreement.yaml
+overrides:
+  stages.training.epochs: 2000
+mode: grid
+seeds: [0, 1, 2]
+factors:
+  dataset.classes:
+    - [4, 10, 26, 27, 29, 30, 39, 57, 63, 66, 100, 101, 105, 107, 108, 110, 128, 141, 191, 192]
+    - [4, 10, 26, 27, 29, 30, 39, 40, 63, 92, 100, 101, 105, 107, 110, 123, 128, 135, 141, 171]
+    - [4, 10, 11, 29, 39, 40, 92, 100, 101, 105, 107, 110, 123, 128, 135, 150, 171, 174, 194, 198]
+  dataset.class_level_concepts: [true, false]
+  stages.training.name: [sequential, joint]

@@ -1,0 +1,16 @@
+# Agreement study on CUB with a second backbone: frozen DINOv2 ViT-B/14 instead of CLIP ViT-B-16,
+# on the `top-20` and `low-20` class sets of cub_agreement_converged.yaml (same 16 concepts and
+# training). Checks that the class-level vs. image-level contrast is not specific to CLIP.
+# 2 sets x 2 label levels x 2 training schemes = 8 configurations x 3 seeds = 24 runs.
+anchor: ../anchors/cub_agreement.yaml
+overrides:
+  stages.training.epochs: 2000
+  backbone: {name: dinov2, model: dinov2_vitb14}
+mode: grid
+seeds: [0, 1, 2]
+factors:
+  dataset.classes:
+    - [4, 10, 12, 26, 27, 29, 30, 57, 63, 66, 84, 101, 107, 108, 141, 146, 180, 188, 191, 192]
+    - [11, 39, 40, 43, 50, 51, 72, 86, 92, 100, 105, 110, 123, 128, 135, 150, 171, 174, 194, 198]
+  dataset.class_level_concepts: [true, false]
+  stages.training.name: [sequential, joint]
