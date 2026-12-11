@@ -51,7 +51,11 @@ Point `dataset.root` at:
   visible" as absent; 93 concepts). `majority_vote: koh` follows Koh et al.'s code (train split only,
   "not visible" negatives ignored, ties -> present; 112 concepts), and `split_dir:` takes their
   `CUB_processed/class_attr_data_10` folder (Codalab worksheet 0x362911581fcd4e048ddfd84f47203fd2)
-  to use their train/val split. Each attribute is mapped to its body part's keypoint for localization.
+  to use their train/val split. `classes:` keeps a subset of CUB class ids (1-200); the vote, the
+  concept filter and the split still run on all 200 classes, so a subset keeps the full dataset's
+  labels. `CUB.concept_evidence(split)` gives each image's own annotation, whether the worker saw
+  the part, and its class's vote, at either label level; the `evidence` evaluator reads it
+  (configs/anchors/cub_agreement.yaml). Each attribute is mapped to its body part's keypoint for localization.
   Concept names are the raw attribute keys (`has_bill_shape::curved_(up_or_down)`). For text
   encoders, `discovery: {name: dataset, text: readable}` passes the phrase `curved (up or down) bill
   shape` instead (`CUB.concept_text()`); the names, and so annotation matching, stay unchanged.

@@ -1,0 +1,19 @@
+# Agreement study on CUB: grow the class set from the 20 highest-agreement classes by adding the
+# lowest-agreement classes, 20 per step, and train each set on class-level and on image-level
+# concept labels. Everything else stays at configs/anchors/cub_agreement.yaml (16 fixed concepts).
+# Class sets from scripts/cub_agreement.py (see the anchor's header). 4 sets x 2 label levels = 8
+# configurations; mean class `bal` and distinct class vectors on the 16 concepts per set:
+#   grow-0: 20 classes, bal 0.896, 18 distinct (the anchor)
+#   grow-1: 40 classes, bal 0.802, 37 distinct (+ the 20 lowest: Whip-poor-Will ... Eared Grebe)
+#   grow-2: 60 classes, bal 0.777, 56 distinct
+#   grow-3: 80 classes, bal 0.768, 71 distinct
+anchor: ../anchors/cub_agreement.yaml
+mode: grid
+seeds: [0, 1, 2]
+factors:
+  dataset.classes:
+    - [4, 10, 12, 26, 27, 29, 30, 57, 63, 66, 84, 101, 107, 108, 141, 146, 180, 188, 191, 192]
+    - [4, 10, 11, 12, 26, 27, 29, 30, 39, 40, 43, 50, 51, 57, 63, 66, 72, 84, 86, 92, 100, 101, 105, 107, 108, 110, 123, 128, 135, 141, 146, 150, 171, 174, 180, 188, 191, 192, 194, 198]
+    - [4, 10, 11, 12, 26, 27, 29, 30, 32, 34, 36, 37, 39, 40, 43, 50, 51, 57, 63, 66, 67, 72, 73, 76, 84, 86, 90, 92, 100, 101, 104, 105, 107, 108, 110, 113, 114, 115, 117, 121, 123, 126, 128, 131, 132, 133, 135, 141, 142, 146, 150, 156, 171, 174, 180, 188, 191, 192, 194, 198]
+    - [4, 10, 11, 12, 26, 27, 29, 30, 32, 34, 36, 37, 38, 39, 40, 43, 46, 50, 51, 52, 57, 63, 66, 67, 69, 72, 73, 76, 84, 85, 86, 88, 90, 91, 92, 100, 101, 104, 105, 107, 108, 110, 113, 114, 115, 116, 117, 118, 121, 123, 124, 126, 128, 130, 131, 132, 133, 135, 137, 141, 142, 146, 150, 151, 154, 155, 156, 158, 163, 165, 171, 174, 179, 180, 188, 191, 192, 194, 197, 198]
+  dataset.class_level_concepts: [true, false]

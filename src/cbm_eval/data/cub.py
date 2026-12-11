@@ -21,7 +21,7 @@ import pandas as pd
 import torch
 
 from ..registry import DATASETS
-from .base import ImageDataset, PartAnnotation, PartSpec, Sample
+from .base import ConceptEvidence, ImageDataset, PartAnnotation, PartSpec, Sample
 
 # Attribute-name fragment -> CUB part names (from parts/parts.txt).
 _ATTR_TO_PARTS = {
@@ -114,16 +114,24 @@ class CUB(ImageDataset):
         part_segmentations: str | None = None,
         majority_vote: str = "mean",
         split_dir: str | None = None,
+        classes: list[int] | None = None,
     ):
         """``majority_vote``: ``mean`` labels a class positive when >= 50% of all its official-train
         images are (not-visible annotations count as negatives); ``koh`` follows Koh et al.'s
         ``get_class_attributes_data``: votes on the ``train`` split only, ignores "not visible"
         negatives, and breaks ties towards present (112 concepts with ``min_class_count=10``).
         ``split_dir``: a directory with Koh et al.'s ``train.pkl`` / ``val.pkl`` (``CUB_processed/
-        class_attr_data_10``) to use their exact train/val split instead of ``val_fraction``."""
+        class_attr_data_10``) to use their exact train/val split instead of ``val_fraction``.
+        ``classes``: CUB class ids (1-200, as in ``classes.txt``) to keep; labels become their rank
+        in ascending id order. The vote, ``min_class_count`` and the train/val split are still
+        computed on all 200 classes, so a subset keeps the full dataset's concepts and labels."""
         if majority_vote not in ("mean", "koh"):
             raise ValueError(
                 f"Unknown majority_vote '{majority_vote}' (use 'mean' or 'koh')"
+            )
+        if classes is not None and (not classes or len(set(classes)) != len(classes)):
+            raise ValueError(
+                f"dataset.classes must be a non-empty list of distinct CUB class ids, got {classes}"
             )
         self.root = Path(root)
         if not (self.root / "images.txt").exists():
@@ -140,6 +148,7 @@ class CUB(ImageDataset):
         )
         self.min_class_count, self.majority_vote = min_class_count, majority_vote
         self.split_dir = Path(split_dir) if split_dir else None
+        self.classes = list(classes) if classes is not None else None
         self._load()
 
     def cache_key(self):
@@ -156,6 +165,8 @@ class CUB(ImageDataset):
             key["majority_vote"] = self.majority_vote
         if self.split_dir is not None:
             key["split_dir"] = str(self.split_dir.resolve())
+        if self.classes is not None:
+            key["classes"] = sorted(self.classes)
         return key
 
     @property
@@ -171,8 +182,13 @@ class CUB(ImageDataset):
         return [readable_attribute(n) for n in self._attr_names]
 
     def class_concepts(self) -> torch.Tensor | None:
-        """The majority-voted (200, K) class attributes; None with image-level concepts."""
+        """The majority-voted (C, K) class attributes; None with image-level concepts."""
         return self._class_concepts
+
+    def concept_evidence(self, split: str) -> ConceptEvidence:
+        """Each image's own annotation, whether the worker saw the part, and its class's vote
+        (computed with ``majority_vote`` at either label level)."""
+        return self._evidence[split]
 
     def _load(self) -> None:
         r = self.root
@@ -204,34 +220,57 @@ class CUB(ImageDataset):
         not_visible[a[:, 0], a[:, 1] - 1] = a[:, 3] == 1  # certainty 1 = "not visible"
         split_of = self._assign_splits(images, is_train)
 
+        # The vote always runs on all 200 classes: image-level runs and class subsets keep it as
+        # ``concept_evidence().species``, and a subset gets the full dataset's labels.
+        n_cls = len(self._classes)
+        if self.majority_vote == "koh":
+            cls_attr = np.zeros((n_cls, n_attr), dtype=np.int8)
+            for c in range(n_cls):
+                ids = [i for i in images if split_of[i] == "train" and labels[i] == c]
+                seen = ~(
+                    not_visible[ids] & (present[ids] == 0)
+                )  # a "not visible" 0 is no vote
+                pos = (present[ids] * seen).sum(0)
+                cls_attr[c] = pos >= seen.sum(0) - pos  # ties -> present
+        else:
+            train_ids = [i for i in images if is_train[i]]
+            cls_mean = np.zeros((n_cls, n_attr))
+            for c in range(n_cls):
+                ids = [i for i in train_ids if labels[i] == c]
+                cls_mean[c] = present[ids].mean(0)
+            cls_attr = (cls_mean >= 0.5).astype(np.int8)
+
+        kept_cls = list(range(n_cls))
+        if self.classes is not None:
+            bad = [c for c in self.classes if not 1 <= c <= n_cls]
+            if bad:
+                raise ValueError(
+                    f"dataset.classes has ids outside 1..{n_cls}: {bad} (ids as in classes.txt)"
+                )
+            kept_cls = sorted(c - 1 for c in self.classes)
+            images = {i: p for i, p in images.items() if labels[i] in kept_cls}
         if self.class_level_concepts:
-            n_cls = len(self._classes)
-            if self.majority_vote == "koh":
-                cls_attr = np.zeros((n_cls, n_attr), dtype=np.int8)
-                for c in range(n_cls):
-                    ids = [
-                        i for i in images if split_of[i] == "train" and labels[i] == c
-                    ]
-                    seen = ~(
-                        not_visible[ids] & (present[ids] == 0)
-                    )  # a "not visible" 0 is no vote
-                    pos = (present[ids] * seen).sum(0)
-                    cls_attr[c] = pos >= seen.sum(0) - pos  # ties -> present
-            else:
-                train_ids = [i for i in images if is_train[i]]
-                cls_mean = np.zeros((n_cls, n_attr))
-                for c in range(n_cls):
-                    ids = [i for i in train_ids if labels[i] == c]
-                    cls_mean[c] = present[ids].mean(0)
-                cls_attr = (cls_mean >= 0.5).astype(np.int8)
             keep = np.where(cls_attr.sum(0) >= self.min_class_count)[0]
             concept_matrix = {i: cls_attr[labels[i], keep] for i in images}
-            self._class_concepts = torch.from_numpy(cls_attr[:, keep]).float()
+            self._class_concepts = torch.from_numpy(cls_attr[kept_cls][:, keep]).float()
         else:
             keep = np.arange(n_attr)
             concept_matrix = {i: present[i] for i in images}
             self._class_concepts = None
         self._attr_names = [all_attr_names[k] for k in keep]
+        self._evidence = {}
+        for s in ("train", "val", "test"):
+            ids = [i for i in sorted(images) if split_of[i] == s]
+            self._evidence[s] = ConceptEvidence(
+                photo=torch.from_numpy(present[ids][:, keep] == 1),
+                visible=torch.from_numpy(~not_visible[ids][:, keep]),
+                species=torch.from_numpy(
+                    cls_attr[[labels[i] for i in ids]][:, keep] == 1
+                ),
+            )
+        rank = {c: j for j, c in enumerate(kept_cls)}
+        self._classes = [self._classes[c] for c in kept_cls]
+        task_label = {i: rank[labels[i]] for i in images}  # ``labels`` stay CUB ids - 1
 
         part_names = {
             int(row[0]): " ".join(row[1:]) for row in _read(r / "parts" / "parts.txt")
@@ -276,7 +315,7 @@ class CUB(ImageDataset):
                 }
             s = Sample(
                 image=str(r / "images" / images[i]),
-                label=labels[i],
+                label=task_label[i],
                 attr=0,
                 concepts=concept_matrix[i].tolist(),
                 keypoints=keypoints,

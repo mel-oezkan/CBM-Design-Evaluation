@@ -27,7 +27,7 @@ before generation because the concept layer is built from the aligned concepts.
 <div class="cbm-band-head"><b>Stage modules</b><span>one abstract base class each · <code>stages/base.py</code></span></div>
 <div class="cbm-row cbm-stages" markdown>
 [**Discovery**<span>LLM, VLM, ConceptNet, SAE, dataset, static</span><span class="cbm-io">ctx → ConceptSet</span>](components.md#discovery){.cbm-node .cbm-stage}
-[**Filtering**<span>rules, CLIP, DINO, select (chained)</span><span class="cbm-io">ConceptSet → ConceptSet</span>](components.md#filtering){.cbm-node .cbm-stage}
+[**Filtering**<span>rules, CLIP, DINO, select, keep (chained)</span><span class="cbm-io">ConceptSet → ConceptSet</span>](components.md#filtering){.cbm-node .cbm-stage}
 [**Alignment**<span>CLIP, weights, DINO, human, segment</span><span class="cbm-io">ConceptSet → AlignedConcepts</span>](components.md#alignment){.cbm-node .cbm-stage}
 [**Generation**<span>scores, logits, embeddings (CEM), BoC</span><span class="cbm-io">AlignedConcepts → ConceptLayer</span>](components.md#generation){.cbm-node .cbm-stage}
 [**Predictor**<span>sparse, dense, residual, MIL</span><span class="cbm-io">dims → PredictorHead</span>](components.md#predictor){.cbm-node .cbm-stage}
@@ -98,7 +98,7 @@ patch features.
 | Pipeline builder | `pipeline.py` (+ `registry.py`, `context.py`) |
 | Stage modules | `stages/` — one ABC per stage in `stages/base.py` |
 | Trained CBM | `model.py` — weights + cached concept scores, saved to `runs/<run_id>-s<seed>/` |
-| Evaluation suite | `evaluation/` — `shift`, `concepts`, `leakage`, `localization`, `keypoint_distance`, `part_iou`, `faithfulness` |
+| Evaluation suite | `evaluation/` — `shift`, `concepts`, `evidence`, `leakage`, `localization`, `keypoint_distance`, `part_iou`, `faithfulness` |
 | Results store | `results.py` — JSONL, one row per (run_id, seed) |
 | Analysis | `analysis.py` — seed aggregation, effects models, per-arm comparisons with t intervals (JSON for a results page), Pareto frontiers, effective robustness |
 
@@ -107,7 +107,7 @@ patch features.
 | Stage | Variants | Interface |
 |---|---|---|
 | Discovery | `llm`, `vlm`, `kb`, `sae`, `dataset`, `static` | `discover(ctx) -> ConceptSet` |
-| Filtering (chained) | `rules`, `clip`, `dino`, `select` | `filter(concepts, ctx) -> ConceptSet` |
+| Filtering (chained) | `rules`, `clip`, `dino`, `select`, `keep` | `filter(concepts, ctx) -> ConceptSet` |
 | Generation | `scores`, `logits`, `embeddings` (CEM), `boc` | `build(in_dim, aligned) -> ConceptLayer` |
 | Alignment | `clip`, `weights`, `dino`, `human`, `segment_clip` (instance bags) | `fit(concepts, ctx) -> AlignedConcepts` |
 | Predictor | `sparse`, `dense`, `residual`, `mil` (instance bags) | `build(rep_dim, n_classes, feat_dim) -> PredictorHead` |

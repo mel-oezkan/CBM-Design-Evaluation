@@ -48,6 +48,21 @@ class PartSpec:
 
 
 @dataclass
+class ConceptEvidence:
+    """What each image's own annotation says about each concept, next to its class-level label.
+
+    Rows follow ``samples(split)``, columns ``concept_names``. ``photo`` is the annotator's label
+    for this image, ``visible`` whether the annotator saw the part (CUB certainty != "not visible"),
+    and ``species`` the class-level (majority-voted) label of the image's class. A model trains on
+    one of the two, depending on the dataset's label level.
+    """
+
+    photo: torch.Tensor  # (N, K) bool
+    visible: torch.Tensor  # (N, K) bool
+    species: torch.Tensor  # (N, K) bool
+
+
+@dataclass
 class Sample:
     image: Any  # path (str) for real datasets, tensor for synthetic ones
     label: int
@@ -93,6 +108,12 @@ class ImageDataset(ABC):
     def class_concepts(self) -> torch.Tensor | None:
         """(C, K_h) class-level concept labels (rows ``class_names``, columns ``concept_names``), or
         None. Eval datasets without their own concept annotations inherit labels through this."""
+        return None
+
+    def concept_evidence(self, split: str) -> ConceptEvidence | None:
+        """Per-image annotations next to class-level labels for ``concept_names``, or None.
+        Implement it when concept labels are aggregated from per-image annotations (CUB's majority
+        vote), so evaluators can tell whether a model follows the photo or the class."""
         return None
 
     @abstractmethod

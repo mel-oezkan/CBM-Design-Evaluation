@@ -139,6 +139,29 @@ class DINOFilter(Filter):
         )
 
 
+@FILTERING.register("keep")
+class KeepFilter(Filter):
+    """Keep exactly the listed concept names (matched on ``names``), in the concept set's order.
+
+    For a fixed, hand-picked vocabulary such as a subset of CUB's attributes. A listed name that
+    is not in the candidate set raises, so a typo never silently shrinks the vocabulary."""
+
+    def __init__(self, names: list[str] | None = None):
+        if not names:
+            raise ValueError("filtering `keep` needs a non-empty `names:` list")
+        self.names = list(names)
+
+    def filter(self, concepts, ctx):
+        missing = sorted(set(self.names) - set(concepts.names))
+        if missing:
+            raise ValueError(
+                f"filtering `keep`: {missing} are not among the {len(concepts)} candidate concepts; "
+                "fix `names:` or the discovery/dataset config"
+            )
+        wanted = set(self.names)
+        return concepts.subset([i for i, n in enumerate(concepts.names) if n in wanted])
+
+
 @FILTERING.register("select")
 class SelectFilter(Filter):
     """Pick ``k`` concepts: random, highest-variance, most class-discriminative, or submodular

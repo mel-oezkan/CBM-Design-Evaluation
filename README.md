@@ -40,7 +40,7 @@ per-config means and the effect of each design choice with confidence intervals.
 | Stage | Variants |
 |---|---|
 | Discovery | `llm`, `vlm`, `kb`, `sae`, `dataset`, `static` |
-| Filtering | `rules`, `clip`, `dino`, `select` (chainable) |
+| Filtering | `rules`, `clip`, `dino`, `select`, `keep` (chainable) |
 | Alignment | `clip`, `weights`, `dino`, `human`, `segment_clip` |
 | Generation | `scores`, `logits`, `embeddings` (CEM), `boc` |
 | Predictor | `sparse`, `dense`, `residual`, `mil` |
@@ -48,8 +48,8 @@ per-config means and the effect of each design choice with confidence intervals.
 
 - **Datasets:** Waterbirds, CUB, MetaShift, CIFAR-10 / CIFAR-100, synthetic
 - **Backbones:** OpenCLIP, DINOv2, ResNet, Inception-v3, toy
-- **Evaluation:** distribution shift (worst-group accuracy), concept accuracy, leakage,
-  localization, part localization, faithfulness
+- **Evaluation:** distribution shift (worst-group accuracy), concept accuracy, photo vs. class
+  label (CUB), leakage, localization, part localization, faithfulness
 
 Ready-made configs live in [`configs/anchors/`](configs/anchors) (including the
 [Koh et al. 2020 reproduction](docs/koh2020_reproduction.md), SEG-MIL-CBM and the CUB discovery study,

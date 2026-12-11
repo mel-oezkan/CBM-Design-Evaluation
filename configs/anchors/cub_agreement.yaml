@@ -1,0 +1,73 @@
+# Do CUB concepts follow the photo or the species? Start set of the agreement study: the 20 CUB
+# classes whose image annotations agree most with their class-level labels, and 16 concepts.
+# configs/ablations/cub_agreement.yaml adds low-agreement classes in steps of 20 and trains every
+# set on class-level and on image-level labels.
+#
+# Agreement: on training images, over (image, concept) pairs whose part the worker saw, the share of
+# pairs where the image's own annotation equals its class's `koh` vote; `bal` is the mean of that
+# share over class-"present" and class-"absent" pairs. Over all 200 classes and 112 concepts, 28.7%
+# of class-"present" pairs say absent in the photo.
+#
+# Class sets and concepts come from scripts/cub_agreement.py (defaults, `koh` vote, authors' split):
+#   - classes: the top 20 by `bal` over the 112 concepts (mean `bal` 0.896; class-"present" labels
+#     the photo confirms: 0.858). American Crow, White Pelican, Red-winged Blackbird, ravens, gulls,
+#     terns, cowbirds, woodpeckers: mostly plain black or white birds.
+#   - concepts: 16, greedily separating class pairs; each has per-concept `bal` >= the median (0.763),
+#     at most one per attribute group and two per value. 18 distinct class vectors among the 20
+#     classes, so at most 18 classes are separable from perfect concepts.
+#
+# Fixed in every arm: frozen CLIP ViT-B-16 features, the 16 concepts (`keep`), human alignment,
+# score generation, a dense head, sequential training (as cub_human). The `koh` vote and split
+# match docs/data-study.md and the Koh anchors' labels; the vote runs on all 200 classes, so a
+# subset keeps the full dataset's labels.
+#
+# Main metrics: `evidence.test.follow_photo*` (photo or species on conflicting pairs),
+# `evidence.test.photo_error` / `species_error`, `leakage.*`, `localization.*`, `shift.test.acc`.
+#
+# Known gaps:
+#   - Agreement and visual difficulty go together: low-agreement classes are mostly cryptic brown
+#     birds. The image-level arm (`class_level_concepts: false`) is the control for it.
+#   - The growth steps change the class count and agreement together (owner's choice: grow from
+#     the top). Compare arms at the same class count for the label-level effect.
+#   - Image-level labels count a "not visible" part as absent (the loader's behaviour), so that arm
+#     trains on absent labels for hidden parts.
+name: cub_agreement
+dataset:
+  name: cub
+  root: data/CUB_200_2011
+  majority_vote: koh
+  split_dir: data/CUB_processed/class_attr_data_10
+  classes: [4, 10, 12, 26, 27, 29, 30, 57, 63, 66, 84, 101, 107, 108, 141, 146, 180, 188, 191, 192]
+backbone: {name: clip, model: ViT-B-16, pretrained: openai}
+stages:
+  discovery: {name: dataset}
+  filtering:
+    - name: keep
+      names:
+        - has_bill_shape::cone
+        - has_wing_color::brown
+        - has_upperparts_color::brown
+        - has_underparts_color::black
+        - has_breast_pattern::solid
+        - has_head_pattern::plain
+        - has_throat_color::yellow
+        - has_bill_length::about_the_same_as_head
+        - has_forehead_color::black
+        - has_nape_color::white
+        - has_belly_color::white
+        - has_size::medium_(9_-_16_in)
+        - has_shape::perching-like
+        - has_primary_color::yellow
+        - has_crown_color::blue
+        - has_wing_pattern::solid
+  generation: {name: scores}
+  alignment: {name: human}
+  predictor: {name: dense}
+  training: {name: sequential}
+evaluation:
+  - {name: shift}
+  - {name: concepts}
+  - {name: evidence}
+  - {name: leakage}
+  - {name: localization}
+paths: {cache: .cache, runs: runs/cub_agreement, results: results/cub_agreement.jsonl}

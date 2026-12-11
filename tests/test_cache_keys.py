@@ -239,6 +239,7 @@ def test_cub_keys_cover_features_and_parts(tmp_path, cub_root):
         "part_segmentations": str(segs),
         "majority_vote": "koh",
         "split_dir": str(split_dir),
+        "classes": [2],
     }
     assert init_params(CUB) == set(perturbed)
 
