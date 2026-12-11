@@ -28,7 +28,7 @@ uv run cbm-eval list
 
 ```text
 dataset     cub, metashift, synthetic, waterbirds
-backbone    clip, dinov2, inception, resnet, toy
+backbone    clip, dinov2, inception, resnet, toy, vgg
 instances   grounded_boxes, grounded_sam, patches, sam_grid
 discovery   dataset, kb, llm, sae, static, vlm
 filtering   clip, dino, rules, select
@@ -198,6 +198,7 @@ The other anchors in `configs/anchors/` target real datasets:
 | `waterbirds_segmil.yaml`, `cub_segmil.yaml` | SEG-MIL-CBM: concept-guided segments as instance bags | The dataset, `clip` + `hf` + `llm` extras, Claude credentials; a GPU helps |
 | `cub_koh2020_frozen*.yaml` | Reproduction of Koh et al. 2020 following the authors' code, Inception-v3 frozen | CUB and the authors' split; a GPU for feature extraction |
 | `cub_koh2020*.yaml` | The same with a fine-tuned Inception-v3 | CUB and the authors' split, a GPU |
+| `cub_vgg_sequential.yaml` | Vanilla sequential CBM on a fine-tuned VGG16 (fc7), Koh et al.'s data and concepts, a short schedule | CUB and the authors' split, a GPU |
 
 To use one:
 
