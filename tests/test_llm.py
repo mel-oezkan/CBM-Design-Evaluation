@@ -54,3 +54,39 @@ def test_discovery_passes_max_tokens(tmp_path, monkeypatch):
     ctx = SimpleNamespace(cache_dir=tmp_path, class_names=["sparrow"])
     LLMDiscovery(prompts=["features"], max_tokens=123).discover(ctx)
     assert stub.calls[0]["max_tokens"] == 123
+
+
+def test_replacing_image_at_same_path_misses_cache(tmp_path):
+    stub = StubTransport()
+    client = ClaudeClient(cache_dir=tmp_path / "cache", client=stub)
+    image = tmp_path / "bird.jpg"
+    image.write_bytes(b"first")
+    client.complete("describe", [str(image)])
+    image.write_bytes(b"second")
+    stub.text = "different bird"
+    assert client.complete("describe", [str(image)]) == "different bird"
+    assert len(stub.calls) == 2
+
+
+def test_moving_image_reuses_cached_response(tmp_path):
+    stub = StubTransport()
+    client = ClaudeClient(cache_dir=tmp_path / "cache", client=stub)
+    image = tmp_path / "bird.jpg"
+    image.write_bytes(b"same image")
+    client.complete("describe", [str(image)])
+    moved = image.rename(tmp_path / "renamed.jpg")
+    assert client.complete("describe", [str(moved)]) == stub.text
+    assert len(stub.calls) == 1
+
+
+def test_image_key_preserves_order_and_media_type(tmp_path):
+    client = ClaudeClient(client=StubTransport())
+    first, second = tmp_path / "a.jpg", tmp_path / "b.jpg"
+    first.write_bytes(b"first")
+    second.write_bytes(b"second")
+    paths = [str(first), str(second)]
+    key = client.cache_key("describe", paths)
+    assert key != client.cache_key("describe", paths[::-1])
+    png = first.rename(tmp_path / "a.png")
+    assert key != client.cache_key("describe", [str(png), str(second)])
+    assert client.cache_key("describe")["images"] == []

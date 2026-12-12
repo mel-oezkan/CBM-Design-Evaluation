@@ -4,12 +4,20 @@ from __future__ import annotations
 
 import base64
 import mimetypes
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 from ..utils import JsonCache, rng_preserved
 
 DEFAULT_MODEL = "claude-opus-5-5"
+
+
+def _read_images(images: list[str] | None) -> list[tuple[str, bytes]]:
+    return [
+        (mimetypes.guess_type(path)[0] or "image/jpeg", Path(path).read_bytes())
+        for path in images or []
+    ]
 
 
 class ClaudeClient:
@@ -41,25 +49,34 @@ class ClaudeClient:
     def cache_key(
         self, prompt: str, images: list[str] | None = None, system: str | None = None
     ) -> dict[str, Any]:
+        return self._cache_key(prompt, _read_images(images), system)
+
+    def _cache_key(
+        self, prompt: str, images: list[tuple[str, bytes]], system: str | None
+    ) -> dict[str, Any]:
         return {
             "model": self.model,
             "effort": self.effort,
             "prompt": prompt,
-            "images": images or [],
+            "images": [
+                {"media_type": media_type, "sha256": sha256(raw).hexdigest()}
+                for media_type, raw in images
+            ],
             "system": system,
         }
 
     def complete(
         self, prompt: str, images: list[str] | None = None, system: str | None = None
     ) -> str:
-        key = self.cache_key(prompt, images, system)
+        # Hash and send the same bytes, even if the file changes during lookup.
+        inputs = _read_images(images)
+        key = self._cache_key(prompt, inputs, system)
         if self.cache and (hit := self.cache.get(key)) is not None:
             return hit
 
         content: list[dict] = []
-        for path in images or []:
-            media_type = mimetypes.guess_type(path)[0] or "image/jpeg"
-            data = base64.standard_b64encode(Path(path).read_bytes()).decode("utf-8")
+        for media_type, raw in inputs:
+            data = base64.standard_b64encode(raw).decode("utf-8")
             content.append(
                 {
                     "type": "image",
