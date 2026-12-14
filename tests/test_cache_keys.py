@@ -11,6 +11,7 @@ import pytest
 import torch
 
 from cbm_eval.backbones.inception import InceptionBackbone
+from cbm_eval.backbones.vgg import VGGBackbone
 from cbm_eval.backbones.toy import ToyBackbone
 from cbm_eval.data.cifar import CIFAR10, CIFAR100
 from cbm_eval.data.cub import CUB
@@ -107,6 +108,13 @@ CASES = {
             "std": [2.0, 2.0, 2.0],
             "eval_resize": False,
         },
+        {},
+    ),  # weights load lazily, so nothing is downloaded
+    "vgg": (
+        VGGBackbone,
+        lambda **kw: VGGBackbone(**kw),
+        lambda o: o.cache_key(),
+        {"model": "vgg11_bn", "weights": None, "image_size": 160},
         {},
     ),  # weights load lazily, so nothing is downloaded
     "grounding_dino": (

@@ -1,0 +1,45 @@
+# Vanilla concept bottleneck model (Koh et al. 2020, SEQUENTIAL) on a fine-tuned VGG16 (ImageNet), CUB.
+# x -> c fine-tunes VGG16 end to end with 112 linear concept units on its fc7 features; then a linear
+# c -> y head trains on the predicted, unclamped concept logits (`raw: true`, issue #47).
+# Data, concepts and concept layer as in cub_koh2020_sequential.yaml: the authors' train/val split
+# (`split_dir`), 112 class-level concepts voted as in their code (`majority_vote: koh`),
+# imbalance-weighted concept BCE, weights ~ truncnorm(std 0.1), dropout: VGG's own after fc7.
+# Fine-tuning augments with Koh et al.'s settings on the GPU (`input: decoded`).
+# Differences from cub_koh2020_sequential.yaml (Inception-v3), chosen to keep one run short and cheap:
+#   - VGG16 at 224 px with ImageNet normalization; no auxiliary head (VGG has no auxiliary tap);
+#   - x -> c at lr 0.001, not 0.01: VGG16 has no batch norm, and 0.001 is the usual VGG fine-tuning rate;
+#   - x -> c for at most 30 epochs, selected on validation concept accuracy (patience 10), not on train
+#     + val for up to 1000 epochs; c -> y for at most 200 epochs on validation task accuracy
+#     (patience 20), not 1000 (patience 100);
+#   - bf16 autocast and channels-last memory for the encoder's training pass.
+name: cub_vgg_sequential
+dataset: {name: cub, root: data/CUB_200_2011, majority_vote: koh, split_dir: data/CUB_processed/class_attr_data_10}
+backbone: {name: vgg, model: vgg16, weights: IMAGENET1K_V1, image_size: 224}
+stages:
+  discovery: {name: dataset}
+  filtering: [{name: rules, remove_class_names: false, max_words: 10}]
+  generation: {name: logits, raw: true, standardize: false, init_std: 0.1}  # dropout: the encoder's own
+  alignment: {name: human}
+  predictor: {name: dense}
+  training:
+    name: sequential_weighted
+    optimizer: sgd
+    momentum: 0.9
+    batch_size: 64
+    drop_last: true
+    patience: 20
+    concept_lr: 0.001
+    concept_weight_decay: 0.00004
+    concept_select: val_acc
+    lr: 0.001
+    weight_decay: 0.00004
+    epochs: 200
+    select: val_acc
+    device: auto
+    finetune: {epochs: 30, patience: 10, lr: 0.001, optimizer: sgd, momentum: 0.9, weight_decay: 0.00004,
+               batch_size: 64, num_workers: 8, input: decoded, precision: bf16, channels_last: true}
+evaluation:
+  - {name: shift, splits: [test]}
+  - {name: concepts}
+  - {name: leakage}
+paths: {cache: .cache, runs: runs/cub_vgg, results: results/cub_vgg.jsonl}

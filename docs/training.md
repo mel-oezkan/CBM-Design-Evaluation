@@ -189,7 +189,7 @@ multiple-instance assumption. See the [SEG-MIL-CBM example](instance-bags.md).
 
 With `augment: {views: V}`, the backbone stays frozen, but step 1 and `joint` train on augmented
 images, as fine-tuning does. `V` copies of every training image under the backbone's
-`train_transform` (for `inception`, Koh et al.'s color jitter, random resized crop and flip) are
+`train_transform` (for `inception` and `vgg`, Koh et al.'s color jitter, random resized crop and flip) are
 encoded once and cached as `(N, V, D)` float16 features (`Context.augmented`). Each optimizer step
 reads one randomly drawn view per image. Validation, the head of `independent` / `sequential` and
 evaluation use the clean features.
@@ -217,7 +217,7 @@ The encoder gets its own optimizer (`optimizer: sgd` with `momentum`, or `adam`,
 keep the optimizers described above. Afterwards, every evaluator reads the fine-tuned encoder's
 features, and the encoder is saved to `runs/<run>/encoder.pt`.
 
-Only backbones that support it (`inception`, `toy`) can be fine-tuned. It can't be combined with
+Only backbones that support it (`inception`, `vgg`, `toy`) can be fine-tuned. It can't be combined with
 `instances:` or with evaluators that read patch features (`localization`, `keypoint_distance`,
 `part_iou`). See `configs/anchors/cub_koh2020.yaml` for a full example. With `train_on_val`
 (`joint`) or `concept_train_on_val` (step 1 of `independent` / `sequential`), the fine-tuned phase
@@ -234,7 +234,7 @@ Inception-v3 at 580 images/s in fp32 and 1,117 images/s in bf16 with channels-la
 
 | Option | Default | What it does |
 |---|---|---|
-| `input: decoded` | `pil` | Decodes the training images once (`Context.decoded`: uint8 at their own size, 3.23 GB for CUB train + val) and keeps them on the training device. Each batch is augmented there by the backbone's `augment_batch` (`inception`). |
+| `input: decoded` | `pil` | Decodes the training images once (`Context.decoded`: uint8 at their own size, 3.23 GB for CUB train + val) and keeps them on the training device. Each batch is augmented there by the backbone's `augment_batch` (`inception`, `vgg`). |
 | `precision: bf16` | `fp32` | Runs the encoder's training forward pass under bf16 autocast. Weights, concept layer, head, validation and evaluation stay fp32. |
 | `channels_last: true` | `false` | Channels-last memory for the encoder and its batches; faster convolutions on tensor-core GPUs. |
 | `compile: true` | `false` | Runs the encoder's training forward pass through `torch.compile`, which fuses the operations between the convolutions into Triton kernels. Compiling takes minutes once per run. |

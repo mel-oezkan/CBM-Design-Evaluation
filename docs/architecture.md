@@ -15,7 +15,7 @@ before generation because the concept layer is built from the aligned concepts.
 <div class="cbm-row cbm-inputs" markdown>
 [**Experiment configs**<span>Anchors and ablations</span>](configs.md){.cbm-node}
 [**Datasets**<span>Waterbirds, CUB, MetaShift, CIFAR, synthetic</span>](components.md#datasets){.cbm-node}
-[**Backbones**<span>CLIP, DINOv2, ResNet, Inception, toy</span>](components.md#backbones){.cbm-node}
+[**Backbones**<span>CLIP, DINOv2, ResNet, Inception, VGG, toy</span>](components.md#backbones){.cbm-node}
 [**Instances**<span>Optional: image → bag of segments</span>](components.md#instance-sources){.cbm-node .cbm-optional}
 </div>
 <div class="cbm-arrow"></div>
@@ -94,7 +94,7 @@ patch features.
 |---|---|
 | Experiment configs | `configs/anchors/*.yaml`, `configs/ablations/*.yaml`, `src/cbm_eval/config.py` |
 | Datasets | `data/` — `waterbirds`, `cub`, `metashift`, `cifar10`, `cifar100`, `synthetic` |
-| Backbones | `backbones/` — `clip` (OpenCLIP), `dinov2`, `resnet`, `inception` (Inception-v3), `toy` |
+| Backbones | `backbones/` — `clip` (OpenCLIP), `dinov2`, `resnet`, `inception` (Inception-v3), `vgg` (VGG, fc7), `toy` |
 | Pipeline builder | `pipeline.py` (+ `registry.py`, `context.py`) |
 | Stage modules | `stages/` — one ABC per stage in `stages/base.py` |
 | Trained CBM | `model.py` — weights + cached concept scores, saved to `runs/<run_id>-s<seed>/` |
@@ -131,7 +131,7 @@ How the stages divide the work:
 - **Training** fits on cached frozen features by default. With `finetune: {epochs, lr, optimizer,
   momentum, weight_decay, lr_step, lr_gamma, batch_size, patience, augment, num_workers, input, precision,
   channels_last, compile}` it also
-  trains the backbone end to end (backbones with `trainable = True`: `inception`, `toy`): images go
+  trains the backbone end to end (backbones with `trainable = True`: `inception`, `vgg`, `toy`): images go
   through a trainable copy of the encoder, optimized with the concept layer (x → c phase of
   `independent`/`sequential`) or with layer and head (`joint`). Afterwards the run's inputs, and so
   every evaluator, use the fine-tuned encoder's features; it is saved as `runs/<run>/encoder.pt`.
@@ -140,7 +140,7 @@ How the stages divide the work:
   backbone's auxiliary tap (`Backbone.aux_dim`: Inception's `AuxLogits` on `Mixed_6e`). The head is
   trained only during `fit`, and in `joint` training its concepts also pass through the head.
   The opt-in speed options `input: decoded` (needs a backbone with `batch_augment = True`:
-  `inception`), `precision: bf16`, `channels_last` and `compile` are described in
+  `inception`, `vgg`), `precision: bf16`, `channels_last` and `compile` are described in
   [Faster fine-tuning](training.md#faster-fine-tuning); they change results.
 - Non-CLIP backbones need a text-capable `teacher:` for `clip` alignment and the `clip`/`select`
   filters (see `configs/ablations/waterbirds_backbones.yaml`).
