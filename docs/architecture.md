@@ -29,7 +29,7 @@ before generation because the concept layer is built from the aligned concepts.
 [**Discovery**<span>LLM, VLM, ConceptNet, SAE, dataset, static</span><span class="cbm-io">ctx → ConceptSet</span>](components.md#discovery){.cbm-node .cbm-stage}
 [**Filtering**<span>rules, CLIP, DINO, select (chained)</span><span class="cbm-io">ConceptSet → ConceptSet</span>](components.md#filtering){.cbm-node .cbm-stage}
 [**Alignment**<span>CLIP, weights, DINO, human, segment</span><span class="cbm-io">ConceptSet → AlignedConcepts</span>](components.md#alignment){.cbm-node .cbm-stage}
-[**Generation**<span>scores, logits, embeddings (CEM), BoC</span><span class="cbm-io">AlignedConcepts → ConceptLayer</span>](components.md#generation){.cbm-node .cbm-stage}
+[**Generation**<span>scores, logits, embeddings (CEM), BoC, cross-attention</span><span class="cbm-io">AlignedConcepts → ConceptLayer</span>](components.md#generation){.cbm-node .cbm-stage}
 [**Predictor**<span>sparse, dense, residual, MIL</span><span class="cbm-io">dims → PredictorHead</span>](components.md#predictor){.cbm-node .cbm-stage}
 [**Training**<span>independent, sequential, joint (+ weighted)</span><span class="cbm-io">layer + head → log</span>](components.md#training){.cbm-node .cbm-stage}
 </div>
@@ -78,7 +78,9 @@ The stages split the model as well as the pipeline. `ConceptLayer` in `stages/ba
 shared part (normalize, linear, activate, intervene); each generation variant only overrides
 `represent()` (raw `logits` also overrides `from_logits()`, because the head reads the logits that
 `activate` loses). The head also receives the normalized features, so `residual` can bypass the
-bottleneck and `mil` can compute attention over instances. Concept predictions stay in target
+bottleneck and `mil` can compute attention over instances. `cross_attention` changes the scores
+themselves (`logits_from_normalized`): it pools a patch bag into one score per concept and image,
+and exposes its attention as the concept map (`ConceptLayer.attention`). Concept predictions stay in target
 space, which is what lets interventions and the localization evaluators reuse the same layer on
 patch features.
 
@@ -108,7 +110,7 @@ patch features.
 |---|---|---|
 | Discovery | `llm`, `vlm`, `kb`, `sae`, `dataset`, `static` | `discover(ctx) -> ConceptSet` |
 | Filtering (chained) | `rules`, `clip`, `dino`, `select` | `filter(concepts, ctx) -> ConceptSet` |
-| Generation | `scores`, `logits`, `embeddings` (CEM), `boc` | `build(in_dim, aligned) -> ConceptLayer` |
+| Generation | `scores`, `logits`, `embeddings` (CEM), `boc`, `cross_attention` (patch bags) | `build(in_dim, aligned) -> ConceptLayer` |
 | Alignment | `clip`, `weights`, `dino`, `human`, `segment_clip` (instance bags) | `fit(concepts, ctx) -> AlignedConcepts` |
 | Predictor | `sparse`, `dense`, `residual`, `mil` (instance bags) | `build(rep_dim, n_classes, feat_dim) -> PredictorHead` |
 | Training | `independent`, `sequential`, `joint` (+ `*_weighted`: imbalance-weighted concept BCE) | `fit(layer, head, aligned, ctx) -> log` |
@@ -128,6 +130,11 @@ How the stages divide the work:
   binary concepts; `logits`: their logits, as Koh et al. connect f, clamped at ±13.8 unless
   `raw: true`), a CEM-style embedding mixed by
   concept probability, or a hard 0/1 bit (straight-through in joint training).
+  `cross_attention` also changes how the score is computed: on a patch bag
+  (`instances: {name: patches}`), each concept attends over the image's patch tokens, with a query
+  that starts from the concept's text embedding (or `queries: learned`), and reads its score from
+  the attended patches. The layer pools the bag itself (`Generation.pools_instances`), so the head
+  is an image-level one (`dense`, `sparse`), and the localization evaluators score the attention.
 - **Training** fits on cached frozen features by default. With `finetune: {epochs, lr, optimizer,
   momentum, weight_decay, lr_step, lr_gamma, batch_size, patience, augment, num_workers, input, precision,
   channels_last, compile}` it also

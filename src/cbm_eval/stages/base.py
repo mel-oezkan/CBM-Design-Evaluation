@@ -117,6 +117,9 @@ class ConceptLayer(nn.Module):
 
     rep_dim: int
     represent_uses_x: bool = True  # False when ``represent`` ignores ``x`` (training then drops the features)
+    pools_instances: bool = (
+        False  # True when the layer pools an (N, M, D) bag into (N, K) logits itself
+    )
 
     def fit_input_stats(self, x: torch.Tensor, bag: Bag | None = None) -> None:
         if not self.standardize:
@@ -196,12 +199,31 @@ class ConceptLayer(nn.Module):
     def binarize(self, c_hat: torch.Tensor) -> torch.Tensor:
         return (c_hat > (0.5 if self.target_type == "binary" else 0.0)).float()
 
+    def attention(self, x: torch.Tensor) -> torch.Tensor:
+        """(N, M, D) bag -> (N, M, K): where each concept looks. Only layers with ``pools_instances``
+        define it; localization evaluators read it in place of per-instance concept scores."""
+        raise NotImplementedError(
+            f"{type(self).__name__} scores each instance; it has no attention map"
+        )
+
 
 class Generation(ABC):
-    """Chooses the concept representation passed to the predictor (scalar, embedding, binary)."""
+    """Chooses the concept representation passed to the predictor (scalar, embedding, binary).
+
+    ``pools_instances``: the layer pools instance bags itself, so it needs ``instances:`` and an
+    image-level predictor. ``needs_text``: ``build`` takes ``text``, the (K, D) concept embeddings in
+    backbone space (``ConceptSet.vectors``, else the backbone's text encoder), from ``PipelineBuilder``.
+    """
+
+    pools_instances: bool = False
+    needs_text: bool = False
 
     @abstractmethod
-    def build(self, in_dim: int, aligned: AlignedConcepts) -> ConceptLayer: ...
+    def build(
+        self, in_dim: int, aligned: AlignedConcepts, text: torch.Tensor | None = None
+    ) -> ConceptLayer:
+        """``text``: (K, D) concept embeddings, passed only when ``needs_text`` is set; build the
+        layer through ``PipelineBuilder.build_layer`` so that it is."""
 
 
 class PredictorHead(nn.Module):
@@ -240,6 +262,9 @@ class PredictorHead(nn.Module):
 class Predictor(ABC):
     supports_bags: bool = (
         False  # True when the head pools an instance axis (needed with `instances:`)
+    )
+    reads_features: bool = (
+        False  # True when the head also reads the raw features (``residual``)
     )
 
     @abstractmethod

@@ -146,7 +146,8 @@ def test_cub_part_spec(cub_root):
 
 
 @pytest.mark.parametrize(
-    "variant,bags", [({}, False), ({"select": "present"}, False), ({}, True)]
+    "variant,bags",
+    [({}, False), ({"select": "present"}, False), ({}, True), ({}, "cross_attention")],
 )
 def test_cub_end_to_end(tmp_path, cub_root, variant, bags):
     cfg = ExperimentConfig.from_dict(
@@ -190,6 +191,15 @@ def test_cub_end_to_end(tmp_path, cub_root, variant, bags):
                 "instances": {"name": "patches"},
                 "stages.predictor": {"name": "mil"},
                 "stages.training": {"name": "joint", "epochs": 2},
+            }
+        )
+    if (
+        bags == "cross_attention"
+    ):  # the maps are the layer's attention (resnet has no text)
+        cfg = cfg.with_overrides(
+            {
+                "stages.generation": {"name": "cross_attention", "queries": "learned"},
+                "stages.predictor": {"name": "dense"},
             }
         )
     m = run(cfg, save=False).metrics

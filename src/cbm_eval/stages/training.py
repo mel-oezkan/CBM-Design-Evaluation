@@ -75,6 +75,16 @@ def concept_loss_from_logits(
     if logits.dim() == 3 and targets.dim() == 2:
         logits = bag.max(logits) if bag is not None else logits.amax(1)
         bag = None
+    elif (
+        logits.dim() == 2 and bag is not None
+    ):  # the layer pooled the bag (cross_attention)
+        if targets.dim() == 3:
+            raise ValueError(
+                "per-instance concept targets need per-instance concept logits; this generation "
+                "pools each bag into image-level logits, so use an image-level alignment such as "
+                "{name: human} or {name: clip}, not segment_clip"
+            )
+        bag = None
     if kind == "auto":
         kind = "bce" if target_type == "binary" else "mse"
     if kind == "bce":
@@ -1130,17 +1140,20 @@ class _Base(Training):
         aux_head: _AuxHead | None = None,
     ) -> dict[str, float]:
         train_acc, val_acc = _acc_flags(self.concept_select)
+        per_image = (
+            tr.bag is None or layer.pools_instances
+        )  # image-level concept logits
         if (
             (train_acc or val_acc)
             and aligned.has_targets
-            and (aligned.target_type != "binary" or tr.bag is not None)
+            and (aligned.target_type != "binary" or not per_image)
         ):
             raise ValueError(
                 f"`stages.training.concept_select: {self.concept_select}` measures the accuracy of binary "
                 "image-level concept predictions; use `val_loss` for this alignment or instance bags"
             )
         # concept accuracy is defined for binary image-level targets; the history records it even if unselected
-        acc = aligned.has_targets and aligned.target_type == "binary" and tr.bag is None
+        acc = aligned.has_targets and aligned.target_type == "binary" and per_image
 
         def step(b: Batch, want_acc: bool, train: bool = False) -> Step:
             logits = b.concept_logits(layer)

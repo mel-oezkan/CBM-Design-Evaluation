@@ -29,6 +29,7 @@ from .registry import (
     TRAINING,
 )
 from .results import ResultsStore, make_row
+from .stages.base import ConceptLayer, PredictorHead
 from .structures import ConceptSet
 from .tracking import History, WandbTracker
 from .utils import rng_state, seed_everything, stable_hash
@@ -67,10 +68,32 @@ class PipelineBuilder:
         self.evaluators = {e["name"]: EVALUATION.build(e) for e in cfg.evaluation}
         self.instances = INSTANCES.build(cfg.instances) if cfg.instances else None
         self._check_datasets()
-        if self.instances is not None and not self.predictor.supports_bags:
+        pools = self.generation.pools_instances
+        if pools and self.instances is None:
+            raise ValueError(
+                f"`generation: {st['generation']['name']}` attends over each image's patches; "
+                "set `instances: {name: patches}`"
+            )
+        if pools and self.predictor.reads_features:
+            raise ValueError(
+                f"`generation: {st['generation']['name']}` pools patch bags, but `predictor: "
+                f"{st['predictor']['name']}` also reads the raw (N, M, D) features; use a "
+                "concept-only predictor such as {name: dense} or {name: sparse}"
+            )
+        if pools and self.predictor.supports_bags:
+            raise ValueError(
+                f"`generation: {st['generation']['name']}` pools each bag into one vector per image; "
+                f"use an image-level predictor such as {{name: dense}}, not '{st['predictor']['name']}'"
+            )
+        if (
+            self.instances is not None
+            and not self.predictor.supports_bags
+            and not pools
+        ):
             raise ValueError(
                 f"`instances: {cfg.instances['name']}` gives each image a bag of instances; "
-                f"use a bag-aware predictor such as {{name: mil}}, not '{st['predictor']['name']}'"
+                f"use a bag-aware predictor such as {{name: mil}}, not '{st['predictor']['name']}' "
+                "(or a generation that pools the bag, such as {name: cross_attention})"
             )
         if self.training.needs_aux and self.instances is not None:
             raise ValueError(
@@ -203,8 +226,8 @@ class PipelineBuilder:
         )  # a reused Context must not carry a previous run's fine-tuned encoder
         ctx.history = history if history is not None else History()
         aligned = self.alignment.fit(concepts, ctx)
-        layer = self.generation.build(ctx.feat_dim, aligned)
-        head = self.predictor.build(layer.rep_dim, ctx.num_classes, ctx.feat_dim)
+        layer = self.build_layer(ctx, aligned)
+        head = self.build_head(layer, ctx)
         if self.training.needs_aux and ctx.backbone.aux_dim is None:
             raise ValueError(
                 f"`stages.training.aux` needs a backbone with an auxiliary feature tap; "
@@ -241,6 +264,36 @@ class PipelineBuilder:
         cbm.cache_scores(ctx)
         return cbm
 
+    def build_layer(self, ctx: Context, aligned) -> ConceptLayer:
+        """The generation's concept layer; one with ``needs_text`` gets the concepts' (K, D)
+        embeddings in backbone space."""
+        if not self.generation.needs_text:
+            return self.generation.build(ctx.feat_dim, aligned)
+        concepts = aligned.concepts
+        if concepts.vectors is not None:
+            text = concepts.vectors
+        elif ctx.backbone.has_text:
+            text = ctx.encode_text(concepts.texts, which="backbone")
+        else:
+            raise ValueError(
+                f"`generation: {self.cfg.stages['generation']['name']}` starts its queries from the "
+                f"concepts' text embeddings, but backbone '{self.cfg.backbone['name']}' has no text "
+                "encoder; use a CLIP backbone or `queries: learned`"
+            )
+        return self.generation.build(ctx.feat_dim, aligned, text=text)
+
+    def build_head(self, layer: ConceptLayer, ctx: Context) -> PredictorHead:
+        head = self.predictor.build(layer.rep_dim, ctx.num_classes, ctx.feat_dim)
+        if (
+            layer.pools_instances and head.uses_features
+        ):  # backstop for heads without the flag
+            raise ValueError(
+                f"`generation: {self.cfg.stages['generation']['name']}` pools patch bags, but "
+                f"`predictor: {self.cfg.stages['predictor']['name']}` also reads the raw (N, M, D) "
+                "features; use a concept-only predictor such as {name: dense} or {name: sparse}"
+            )
+        return head
+
     def load(self, ctx: Context, run_dir: str | Path) -> TrainedCBM:
         """The CBM that ``run`` saved to ``run_dir``, rebuilt without retraining. Alignment is refitted
         on the saved concepts (which only rebuilds its lazy targets) and the weights are loaded."""
@@ -258,8 +311,8 @@ class PipelineBuilder:
                 f"Alignment '{self.cfg.stages['alignment']['name']}' changed the concepts saved in "
                 f"{run_dir}; the run cannot be rebuilt from its config"
             )
-        layer = self.generation.build(ctx.feat_dim, aligned)
-        head = self.predictor.build(layer.rep_dim, ctx.num_classes, ctx.feat_dim)
+        layer = self.build_layer(ctx, aligned)
+        head = self.build_head(layer, ctx)
         model = CBM(layer, head)
         model.load_state_dict(torch.load(run_dir / "model.pt", map_location="cpu"))
         encoder = None

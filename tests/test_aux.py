@@ -60,8 +60,8 @@ def test_aux_gradient_reaches_the_head_and_aux_head_but_not_the_concept_layer(ba
     builder = PipelineBuilder(_cfg(base_cfg, {"name": "joint", "aux": AUX}))
     ctx = builder.context()
     aligned = builder.alignment.fit(builder.concepts(ctx), ctx)
-    layer = builder.generation.build(ctx.feat_dim, aligned)
-    head = builder.predictor.build(layer.rep_dim, ctx.num_classes, ctx.feat_dim)
+    layer = builder.build_layer(ctx, aligned)
+    head = builder.build_head(layer, ctx)
     xa = ctx.aux_features("train")
     aux_head = _AuxHead(xa.shape[1], layer.n_concepts, 0.001)
     b = Batch(

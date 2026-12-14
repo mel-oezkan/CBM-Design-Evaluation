@@ -42,7 +42,7 @@ per-config means and the effect of each design choice with confidence intervals.
 | Discovery | `llm`, `vlm`, `kb`, `sae`, `dataset`, `static` |
 | Filtering | `rules`, `clip`, `dino`, `select` (chainable) |
 | Alignment | `clip`, `weights`, `dino`, `human`, `segment_clip` |
-| Generation | `scores`, `logits`, `embeddings` (CEM), `boc` |
+| Generation | `scores`, `logits`, `embeddings` (CEM), `boc`, `cross_attention` (per-concept attention over patches) |
 | Predictor | `sparse`, `dense`, `residual`, `mil` |
 | Training | `independent`, `sequential`, `joint` (+ `*_weighted`); options `finetune:`, `aux:` |
 

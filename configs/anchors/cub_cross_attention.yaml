@@ -1,0 +1,29 @@
+# cub_human with a cross-attention concept layer: each CUB attribute attends over the 14 x 14 CLIP
+# patch tokens, with its query starting from the attribute's text embedding, and reads its score
+# from the attended patches. Concepts, alignment, head and training equal cub_human, with three
+# differences:
+# - `instances: {name: patches}` feeds the layer the patch tokens instead of the image embedding;
+# - `text: readable` gives the queries "blue wing color", not "has_wing_color::blue" (filters read
+#   the names, so the concept set is the same);
+# - the localization maps differ: here the attention over patches (chance: `pointing_chance`),
+#   in cub_human the concept layer applied to patch features (chance: `locality_chance`).
+# `training.device: auto` trains on the GPU: the patch bags are ~6k x 196 x 512 per split. localization / keypoint_distance score the attention map.
+# Owner's calls (2026-12-14): text queries first, frozen backbone, no attention supervision yet.
+name: cub_cross_attention
+dataset: {name: cub, root: data/CUB_200_2011}
+backbone: {name: clip, model: ViT-B-16, pretrained: openai}
+instances: {name: patches}
+stages:
+  discovery: {name: dataset, text: readable}   # queries read the readable text, not the key
+  filtering: [{name: rules, remove_class_names: false, max_words: 10}]
+  generation: {name: cross_attention, queries: text, temperature: 0.05}
+  alignment: {name: human}
+  predictor: {name: dense}
+  training: {name: sequential, device: auto}
+evaluation:
+  - {name: shift}
+  - {name: leakage}
+  - {name: localization}
+  - {name: keypoint_distance}
+  - {name: part_iou}           # needs the CUB70 part masks; reports nothing without them
+paths: {cache: .cache, runs: runs/cub, results: results/cub.jsonl}
