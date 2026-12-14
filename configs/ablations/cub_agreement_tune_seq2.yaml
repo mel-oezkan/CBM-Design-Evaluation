@@ -1,0 +1,26 @@
+# Agreement study on CUB, second sequential tuning sweep (one seed): extends the concept weight
+# decay past the edge of cub_agreement_tune_seq.yaml.
+#
+# Why: in the first tuning sweep (launch 20261214-135137-c7d4) the largest concept weight decay,
+# 0.01, gave the best validation task accuracy in all four arms (top-20 / low-20 x class / image
+# labels), so the optimum may lie beyond the grid. Head lr 0.01 matched or beat 0.001 and lets the
+# head converge (316-555 epochs instead of the 2000-epoch cap), so it is fixed here.
+#
+# Factors: concept_weight_decay 0.01 (repeats the best cell), 0.03, 0.1, 0.3; input dropout 0 or 0.5.
+# 2 sets x 2 label levels x 4 x 2 = 32 runs. Selection as in cub_agreement_tune_seq.yaml.
+anchor: ../anchors/cub_agreement.yaml
+overrides:
+  stages.training.epochs: 2000
+  stages.training.concept_lr: 0.001
+  stages.training.lr: 0.01
+  paths.runs: runs/cub_agreement_tune
+  paths.results: results/cub_agreement_tune.jsonl
+mode: grid
+seeds: [0]
+factors:
+  dataset.classes:
+    - [4, 10, 12, 26, 27, 29, 30, 57, 63, 66, 84, 101, 107, 108, 141, 146, 180, 188, 191, 192]
+    - [11, 39, 40, 43, 50, 51, 72, 86, 92, 100, 105, 110, 123, 128, 135, 150, 171, 174, 194, 198]
+  dataset.class_level_concepts: [true, false]
+  stages.training.concept_weight_decay: [0.01, 0.03, 0.1, 0.3]
+  stages.generation.dropout: [0.0, 0.5]

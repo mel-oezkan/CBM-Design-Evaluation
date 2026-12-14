@@ -16,7 +16,10 @@ Additions for the species-shortcut question (not in the paper):
   image, so it grows with the pool size).
 * ``li_same_species`` / ``li_other_species``: the max over ``l`` of the same species / of other
   species only. A model that predicts a species lookup gives similar scores within a species and
-  different ones across species, whatever the concept label says.
+  different ones across species, whatever the concept label says. The max grows with the pool,
+  and the other-species pool is about 20x larger, so compare these two with care.
+* ``li_mean_same_species`` / ``li_mean_other_species``: the same split with the mean, which does
+  not grow with the pool. Their ratio (same / other) is near 0 for a species lookup.
 
 Each metric is computed against two ground truths: ``vote`` (the class-level majority vote, every
 image) and ``photo`` (the image's own annotation, only where the worker saw the part).
@@ -44,7 +47,17 @@ def locality_intervention(
 ) -> dict[str, float]:
     """Scores ``g`` (N, K) in [0, 1], labels ``c`` (N, K) bool, valid pairs ``ok`` (N, K) bool,
     species ``y`` (N,). Means over the valid (image, concept) pairs that have at least one partner."""
-    sums = {k: 0.0 for k in ("li", "li_mean", "li_same_species", "li_other_species")}
+    sums = {
+        k: 0.0
+        for k in (
+            "li",
+            "li_mean",
+            "li_same_species",
+            "li_other_species",
+            "li_mean_same_species",
+            "li_mean_other_species",
+        )
+    }
     counts = dict.fromkeys(sums, 0)
     same = y[:, None] == y[None, :]  # (N, N)
     eye = torch.eye(len(y), dtype=torch.bool)
@@ -63,11 +76,16 @@ def locality_intervention(
             if has.any():
                 sums[name] += float(diff.masked_fill(~mask, -1).amax(1)[has].sum())
                 counts[name] += int(has.sum())
-        has = pool.any(1)
-        if has.any():
-            mean = (diff * pool).sum(1)[has] / pool.sum(1)[has]
-            sums["li_mean"] += float(mean.sum())
-            counts["li_mean"] += int(has.sum())
+        for name, mask in (
+            ("li_mean", pool),
+            ("li_mean_same_species", pool & same),
+            ("li_mean_other_species", pool & ~same),
+        ):
+            has = mask.any(1)
+            if has.any():
+                mean = (diff * mask).sum(1)[has] / mask.sum(1)[has]
+                sums[name] += float(mean.sum())
+                counts[name] += int(has.sum())
     return {k: sums[k] / counts[k] if counts[k] else float("nan") for k in sums}
 
 
