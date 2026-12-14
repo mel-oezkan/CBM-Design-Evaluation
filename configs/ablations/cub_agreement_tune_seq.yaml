@@ -1,0 +1,40 @@
+# Agreement study on CUB, tuning sweep for sequential training (one seed). Joint training is in
+# cub_agreement_tune_joint.yaml: it has one optimizer for both layers, so the concept-phase keys
+# below do not apply to it.
+#
+# Why: every earlier arm ran with the training defaults (Adam lr 0.001, batch 256, no weight decay,
+# no dropout, patience 10). In the converged sweep (launch 20261211-201409-5e64) the class-label
+# concept layer reaches 1.0 train concept accuracy, the image-label concept phase overfits within
+# about 90 epochs, and every image-label head runs to the 2000-epoch cap without converging.
+#
+# Factors:
+#   - head learning rate `lr`: 0.001 (as before) or 0.01, so the head converges. The concept phase
+#     keeps 0.001 through `concept_lr`, so both values change only the head.
+#   - `concept_weight_decay` (L2 on the x -> c layer under Adam): 0, 1e-4, 1e-3, 1e-2.
+#   - `stages.generation.dropout` on the x -> c layer's input features: 0 or 0.5.
+# Class sets: top-20 and low-20 (highest and lowest photo/class agreement), both label levels.
+# 2 sets x 2 label levels x 2 x 4 x 2 = 64 configurations x 1 seed = 64 runs.
+#
+# The cell lr 0.001, concept_weight_decay 0, dropout 0 is the converged sweep's arm. Its run_id
+# differs (concept_lr is now explicit) but its numbers should match: a sanity check.
+#
+# Selection (after the sweep, per class set and label level): the configuration with the best
+# validation task accuracy (`shift.val.acc`), then 3 seeds of it on all five class sets. The
+# validation split has about 6 images per class, so near-ties are noise; prefer the simpler
+# configuration (less regularisation) among configurations within one SD of the best.
+anchor: ../anchors/cub_agreement.yaml
+overrides:
+  stages.training.epochs: 2000
+  stages.training.concept_lr: 0.001
+  paths.runs: runs/cub_agreement_tune
+  paths.results: results/cub_agreement_tune.jsonl
+mode: grid
+seeds: [0]
+factors:
+  dataset.classes:
+    - [4, 10, 12, 26, 27, 29, 30, 57, 63, 66, 84, 101, 107, 108, 141, 146, 180, 188, 191, 192]
+    - [11, 39, 40, 43, 50, 51, 72, 86, 92, 100, 105, 110, 123, 128, 135, 150, 171, 174, 194, 198]
+  dataset.class_level_concepts: [true, false]
+  stages.training.lr: [0.001, 0.01]
+  stages.training.concept_weight_decay: [0.0, 0.0001, 0.001, 0.01]
+  stages.generation.dropout: [0.0, 0.5]

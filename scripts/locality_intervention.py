@@ -86,7 +86,11 @@ def main() -> None:
     a = ap.parse_args()
     load_all()
     datasets: dict[str, object] = {}
-    rows = []
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    a.out.write_text(
+        ""
+    )  # one line per run as it finishes, so a stopped job keeps what it did
+    n = 0
     for launch in a.launch:
         for d in runs(launch):
             cfg = json.loads((d / "config.json").read_text())
@@ -123,7 +127,9 @@ def main() -> None:
             for t, (c, ok) in truth.items():
                 for k, v in locality_intervention(g, c, ok, y).items():
                     row[f"{t}.{k}"] = v
-            rows.append(row)
+            with a.out.open("a") as f:
+                f.write(json.dumps(row) + "\n")
+            n += 1
             print(
                 d.name,
                 row["labels"],
@@ -131,9 +137,7 @@ def main() -> None:
                 {k: round(v, 3) for k, v in row.items() if "." in k},
                 flush=True,
             )
-    a.out.parent.mkdir(parents=True, exist_ok=True)
-    a.out.write_text("".join(json.dumps(r) + "\n" for r in rows))
-    print(f"{len(rows)} runs -> {a.out}")
+    print(f"{n} runs -> {a.out}")
 
 
 if __name__ == "__main__":

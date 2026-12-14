@@ -1,0 +1,35 @@
+# Agreement study on CUB, tuning sweep for joint training (one seed). Sequential training is in
+# cub_agreement_tune_seq.yaml.
+#
+# Why: in the converged sweep (launch 20261211-201409-5e64) every joint arm reaches 1.0 train task
+# accuracy on about 500 training images, with the defaults (Adam lr 0.001, no weight decay, no
+# dropout, concept_weight 1.0, patience 10).
+#
+# Factors (joint uses one optimizer for the concept layer and the head):
+#   - `weight_decay` (L2 on both layers under Adam): 0, 1e-4, 1e-3, 1e-2.
+#   - `stages.generation.dropout` on the x -> c layer's input features: 0 or 0.5.
+#   - `concept_weight` (task loss + concept_weight x concept loss): 0.1, 1, 10.
+# Class sets: top-20 and low-20, both label levels.
+# 2 sets x 2 label levels x 4 x 2 x 3 = 96 configurations x 1 seed = 96 runs.
+#
+# The cell weight_decay 0, dropout 0, concept_weight 1 is the converged sweep's joint arm. Its
+# run_id differs (the defaults are now explicit) but its numbers should match: a sanity check.
+#
+# Selection: as in cub_agreement_tune_seq.yaml (best `shift.val.acc` per class set and label
+# level, simplest configuration within one SD, then 3 seeds on all five class sets). A high
+# concept_weight may trade task accuracy for concept accuracy: report both before choosing.
+anchor: ../anchors/cub_agreement.yaml
+overrides:
+  stages.training: {name: joint, epochs: 2000}
+  paths.runs: runs/cub_agreement_tune
+  paths.results: results/cub_agreement_tune.jsonl
+mode: grid
+seeds: [0]
+factors:
+  dataset.classes:
+    - [4, 10, 12, 26, 27, 29, 30, 57, 63, 66, 84, 101, 107, 108, 141, 146, 180, 188, 191, 192]
+    - [11, 39, 40, 43, 50, 51, 72, 86, 92, 100, 105, 110, 123, 128, 135, 150, 171, 174, 194, 198]
+  dataset.class_level_concepts: [true, false]
+  stages.training.weight_decay: [0.0, 0.0001, 0.001, 0.01]
+  stages.generation.dropout: [0.0, 0.5]
+  stages.training.concept_weight: [0.1, 1.0, 10.0]
