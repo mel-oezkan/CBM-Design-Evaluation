@@ -200,8 +200,11 @@ hole, or a doc that contradicts the code. Mentioning it in a reply or a commit m
 enough. First check `gh issue list --search` for an existing issue and comment there instead of
 duplicating it. Before filing, read `docs/issues.md`: it sets the title, sections, labels,
 evidence rules and what a session must not do. Every issue opens with a short abstract and a
-key-facts table, shows the problem as a diagram or table before explaining it, and is written in
-Simplified Technical English (short active sentences, one name per thing). In short, an issue states:
+key-facts table, shows the problem as an example with real output before explaining it, never
+lists the files a fix changed, and is written in Simplified Technical English (short active
+sentences, one name per thing). PR review comments follow the same page (*Review comments on pull
+requests*): one comment per PR kept up to date, the verdict first, at most 5 open problems, each
+with an example. In short, an issue states:
 
 - what goes wrong, with a minimal reproduction (a config or a few lines on the synthetic dataset and `toy` backbone);
 - where it happens (`file:line`) and, if known, the cause;

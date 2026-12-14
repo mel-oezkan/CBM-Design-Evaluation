@@ -90,7 +90,7 @@ nav:
       - "Planned: data-quality study": data-study.md
   - Extending:
       - Contributing: contributing.md
-      - Filing issues: issues.md
+      - Issues and reviews: issues.md
   - API reference:
       - Python API: python-api.md
       - Core: api/core.md

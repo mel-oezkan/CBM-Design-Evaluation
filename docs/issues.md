@@ -1,9 +1,21 @@
-# Filing issues
+# Issues and review comments
 
-Rules for the GitHub issues that AI coding sessions (and people) open in this repository.
-`CLAUDE.md` says *when* to file one: every problem found along the way that the current task
-doesn't fix. This page says *how*. A good issue lets a fresh session, with no memory of the
-conversation that found the problem, reproduce it and decide on a fix without asking anyone.
+Rules for the GitHub issues and pull-request review comments that AI coding sessions (and people)
+write in this repository. `CLAUDE.md` says *when* to file an issue: every problem found along the
+way that the current task doesn't fix. This page says *how*. A good issue lets a fresh session,
+with no memory of the conversation that found the problem, reproduce it and decide on a fix
+without asking anyone. A good review comment lets the author see in one minute what is still
+wrong.
+
+Three rules hold for both:
+
+1. **Show an example, not a description.** The reader sees the problem in a reproduction and
+   its real output. See [Show an example first](#show-an-example-first).
+2. **Describe behaviour, not edits.** Do not list the files, functions or lines that a fix
+   changed. The commit and its diff record that. Name the commit and say what now behaves
+   differently.
+3. **Short enough to read in full.** Open problems only, the most important first. Anything a
+   reader can skip goes into a collapsed `<details>` block or is left out.
 
 ## Before filing
 
@@ -60,36 +72,41 @@ Every issue starts with two things, before any heading:
   *Effect on existing results*.
 - **Status** is `reproduced`, `not run: <reason>` or `suspected`.
 
-## Visuals first
+## Show an example first
 
-Show it before you explain it. A diagram or a table is easier to read than a paragraph with
-the same content.
+Show the problem before you explain it. The best way to show it is a small example: what you
+ran, what you got, and what you expected. A reader trusts real output more than a description,
+and a fresh session can run the example again to check a fix.
 
-| To show | Use |
-|---|---|
-| where the problem sits in the pipeline, or a data flow | a Mermaid `flowchart`; mark the broken step |
-| expected vs actual, before vs after a fix | a two-column table |
-| numbers (affected runs, metric differences) | a table with the source of each number |
-| an order of events (caching, claiming, retries) | a Mermaid `sequenceDiagram` |
+```markdown
+**Expected** `torch.logit(torch.sigmoid(l))` gives `l` back for every concept logit `l`.
+**Actual** it stops at ±13.8:
 
-GitHub renders Mermaid in issues. Example for the issue above:
-
-````markdown
-```mermaid
-flowchart LR
-  L["concept logit l"] --> S["sigmoid: c_hat"] --> T["torch.logit(c_hat, eps=1e-6)<br/>clamps to ±13.8"] --> H["head"]
-  class T bad
-  classDef bad fill:#fdd,stroke:#d73a4a
+    >>> layer.represent(x)[0, :3]   # concept logits l = [2.1, 15.0, -20.0]
+    tensor([  2.1000,  13.8155, -13.8155])
 ```
-````
 
-Rules for visuals:
+Pick the form that fits the problem. An example is the default.
 
-- Put the visual directly under *What goes wrong*. Put text after it, not before it.
-- Keep a diagram small: about 10 nodes or fewer. Use the real stage and component names.
-- Mark only the part that is wrong. Use the red `bad` class from the example.
-- A visual does not replace the reproduction. Both are required.
-- Do not attach screenshots or link external image hosts. Show numbers as a table.
+| The problem is... | Show it as |
+|---|---|
+| a wrong value, a crash or a wrong message | an example: the call or command, then its real output (at most ~10 lines) |
+| a wrong number across runs or configs | a table of the numbers, with the source of each (run id, seed, file) |
+| expected vs actual for several cases | a two-column table |
+| a wrong order of events across stages or processes (caching, claiming, retries) | a small Mermaid diagram, ~10 nodes or fewer, real component names |
+
+Use a diagram only when the order or the flow *is* the problem and an example cannot show it.
+A diagram of a pipeline that works except for one step adds reading time and shows nothing that
+the example does not. If you are not sure, leave the diagram out.
+
+Rules for examples:
+
+- Put the example directly under *What goes wrong*. Put text after it, not before it.
+- Paste real output only. Shorten it with `…`, never edit it. If you could not run it, say
+  *"Not run: <reason>"* above it.
+- Use the synthetic dataset and the `toy` backbone, or a few lines of Python, whenever the
+  problem allows it. Show the input in a comment when it is not obvious (`# r/a is read-only`).
+- Do not attach screenshots or link external image hosts.
 
 ## Writing style: Simplified Technical English
 
@@ -123,20 +140,19 @@ Use this layout, in this order. Leave out a section only when it says "if known"
 | bug | `<name>` | no / yes: <runs> | reproduced / not run: <reason> / suspected |
 
 ### What goes wrong
-A diagram or an expected-vs-actual table first. Then at most 3 short sentences: why it
+The example first: the smallest config, command or snippet that shows it (synthetic dataset
+and `toy` backbone whenever possible), then its real output. Paste a config inline, not just a
+path; put a config longer than ~15 lines in `<details>`. Then at most 3 short sentences: why it
 matters for the study (wrong metric, unfair comparison, crash, stale cache, misleading doc).
-
-### Reproduction
-The smallest config or snippet that shows it, on the synthetic dataset and `toy` backbone
-whenever possible, followed by its actual output. Paste the YAML inline, not just a path.
 
 ### Where / cause
 `src/cbm_eval/<file>.py:<line>` and, if known, why it happens. Say "Cause unknown" rather
 than guessing; label guesses as guesses.
 
 ### Possible fix (if known)
-A sketch, not a patch. Respect the reproducibility invariants: prefer a new kwarg or a new
-registered variant whose default keeps today's behaviour.
+A sketch, not a patch: the behaviour after the fix, in one or two sentences. Not a list of the
+files to edit. Respect the reproducibility invariants: prefer a new kwarg or a new registered
+variant whose default keeps today's behaviour.
 
 ### Effect on existing results
 Required. Either "None: metadata only / crash only / docs only", or which run ids, anchors,
@@ -155,7 +171,7 @@ Tasks someone else may pick up follow the layout of the `oss-readiness` issues (
 |---|---|---|---|
 | enhancement | `<name>` | no / yes: <runs> | open / needs-decision |
 
-<A diagram of where the change fits, if it touches more than one stage. Then at most 3 sentences.>
+<An example of the result: the config or command it enables and what it prints. Then at most 3 sentences.>
 
 ### Scope
 - [ ] concrete, checkable items; mark items that need the owner with **Owner input:**
@@ -185,12 +201,61 @@ attach it as a sub-issue (see [Commands](#commands)).
   came from (`77e70c011f`, seed 1, `results/cub_koh2020.jsonl`). Never round, estimate or invent a
   number to make the issue sound concrete.
 - **Code references point at `main`.** Use repo-relative `path:line` as of the current `main`
-  commit. If the code exists only on a branch or worktree, name the branch.
+  commit. If the code exists only on a branch or worktree, name the branch. A review comment
+  links lines at the commit it reviewed.
 - **Short output.** Paste the relevant lines of a traceback or log (the last frame and the error,
   not 200 lines). Put longer output in a collapsed `<details>` block.
 - **Nothing private or machine-specific.** No API keys, tokens, `.env` contents, e-mail
   addresses, or absolute local paths (`/Users/...`); use repo-relative paths and `$CACHE_DIR`.
   Don't paste dataset images or licensed data.
+
+## Review comments on pull requests
+
+A review comment tells the PR's author what is still wrong. It is not a report of the work the
+review did. The visible part fits on one screen (about 40 lines).
+
+````markdown
+**Review of f2fbf8a: 3 small problems are open. None blocks the merge.**
+Fixed in f2fbf8a: conversion errors, dropped downloads, a cut-off `metadata.csv`.
+
+**1. A rename error still stops a run with several targets** · [`prepare.py:696`](<link at f2fbf8a>)
+`old.rename(folder)` is outside the `try`. The error stops the run, and the next targets do not run.
+```
+>>> prepare("waterbirds", "r/a")   # r/a holds the extracted folder and is read-only
+PermissionError: [Errno 13] Permission denied: 'r/a/waterbird_complete95_forest2water2' -> 'r/a/waterbirds'
+```
+
+**2. ...**
+
+<details><summary>Checked and not reported</summary>
+
+- `EOFError` from a cut-off archive: `fetch` checks the SHA-256 first, so it cannot happen.
+- Nit: ...
+</details>
+````
+
+Rules:
+
+- **One review comment per PR, kept up to date.** For a new round, edit the last review comment,
+  or post a new one and hide the old one as outdated (see [Commands](#commands)). Never leave
+  two reviews of the same commit visible.
+- **The first line is the verdict:** the commit reviewed, how many problems are open, and if one
+  blocks the merge.
+- **All fixed problems together take one line:** `Fixed in <sha>: <short names>`. Do not repeat
+  old findings, and do not describe how they were fixed: the commit records that. Do not list
+  the changed files.
+- **An open problem is a title, a `file:line` link, at most 2 sentences and an example.** The
+  example is a reproduction with its real output (see [Show an example first](#show-an-example-first)).
+  No separate "why it can happen" or "fix" paragraphs. Add the fix in one clause only when the
+  problem does not make it obvious.
+- **At most 5 open problems are visible**, the most severe first. Nits go into the `<details>`
+  block. More than 5 real problems usually means the PR is too big: say so in the verdict.
+- **Report only what you reproduced, or read in the code at the reviewed commit.** First check
+  that the code path can be reached. A finding that cannot happen goes under *Checked and not
+  reported* with a one-line reason, so the next review does not report it again.
+- **Links point at the reviewed commit** (`blob/<sha>/<path>#L<line>`), so they stay correct
+  after new pushes.
+- A problem outside the PR gets its own issue (see `CLAUDE.md`). The review links it in one line.
 
 ## Labels
 
@@ -298,6 +363,13 @@ gh issue comment 47 --body-file /tmp/comment.md
 # attach #N as a sub-issue of tracker #12 (sub_issue_id is the issue's id, not its number)
 gh api repos/{owner}/{repo}/issues/12/sub_issues \
   -F sub_issue_id="$(gh api repos/{owner}/{repo}/issues/N --jq .id)"
+
+# review round 2+: edit the last review comment instead of adding one
+gh api -X PATCH repos/{owner}/{repo}/issues/comments/<comment id> -F body=@/tmp/review.md
+
+# or hide a review comment that a newer one replaces (reversible in the GitHub UI)
+gh api graphql -f id="$(gh api repos/{owner}/{repo}/issues/comments/<comment id> --jq .node_id)" \
+  -f query='mutation($id:ID!){minimizeComment(input:{subjectId:$id,classifier:OUTDATED}){minimizedComment{isMinimized}}}'
 ```
 
 ## Checklist
@@ -306,7 +378,8 @@ gh api repos/{owner}/{repo}/issues/12/sub_issues \
 - [ ] Searched open and closed issues; no duplicate
 - [ ] Title names the symptom and the component
 - [ ] Starts with an abstract (at most 40 words) and the key-facts table
-- [ ] A diagram or table under *What goes wrong*; long text and tracebacks in `<details>`
+- [ ] An example with real output opens *What goes wrong*; a diagram only if the order of events is the problem
+- [ ] No list of changed files or functions; long text and tracebacks in `<details>`
 - [ ] Simplified Technical English: sentences of at most 20 words, active voice, one name per thing
 - [ ] All required sections, including **Effect on existing results**
 - [ ] `path:line` references against `main`; numbers come from real output with their source
