@@ -81,6 +81,12 @@ Patch-feature caches also store each concept's part mask, so their key also hash
 keypoints: a changed concept-to-part mapping gets a new cache instead of reading stale masks.
 LLM, VLM, ConceptNet and Grounding DINO outputs are cached under the same directory.
 
+VLM responses are keyed by each image's SHA-256 digest and media type in request order.
+Moving images without changing their contents or media types reuses the response.
+Earlier path-based VLM entries miss once, so rerunning discovery can incur API charges
+and return a different concept list. Use `--force` or a new results file to rerun an
+existing experiment. Text-only LLM keys are unchanged.
+
 Two feature caches are large: augmented views (`augment: {views: V}`, about 1.6 GB for CUB train +
 val at 64 views of Inception) and patch features (about 4–5 GB per backbone for CUB). Only some configs
 read them, so they can be deleted when unused. Each time a run reads or writes one, a marker file
