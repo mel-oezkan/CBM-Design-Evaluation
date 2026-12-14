@@ -68,7 +68,7 @@ class GroundingDINOScorer:
             "scorer": self.cache_key(),
             "data": ctx.dataset.cache_key(),
             "split": split,
-            "concepts": concepts.names,
+            "concepts": concepts.text_key(),
         }
         path = ctx.cache_dir / "scores" / f"gdino-{split}-{stable_hash(key)}.pt"
         if path.exists():
@@ -105,7 +105,7 @@ class GroundingDINOScorer:
                 for p in paths[start : start + self.batch_size]
             ]
             for chunk in chunks:
-                names = [concepts.names[k] for k in chunk]
+                names = [concepts.texts[k] for k in chunk]
                 for b, dets in enumerate(
                     self.detector.detect(images, [names] * len(images))
                 ):

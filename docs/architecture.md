@@ -15,7 +15,7 @@ before generation because the concept layer is built from the aligned concepts.
 <div class="cbm-row cbm-inputs" markdown>
 [**Experiment configs**<span>Anchors and ablations</span>](configs.md){.cbm-node}
 [**Datasets**<span>Waterbirds, CUB, MetaShift, CIFAR, synthetic</span>](components.md#datasets){.cbm-node}
-[**Backbones**<span>CLIP, DINOv2, ResNet, Inception, toy</span>](components.md#backbones){.cbm-node}
+[**Backbones**<span>CLIP, DINOv2, ResNet, Inception, VGG, toy</span>](components.md#backbones){.cbm-node}
 [**Instances**<span>Optional: image → bag of segments</span>](components.md#instance-sources){.cbm-node .cbm-optional}
 </div>
 <div class="cbm-arrow"></div>
@@ -53,7 +53,7 @@ before generation because the concept layer is built from the aligned concepts.
 <div class="cbm-row cbm-tail" markdown>
 [**Results store**<span>One JSONL row per run and seed</span>](api/evaluation.md){.cbm-node}
 <div class="cbm-h-arrow">→</div>
-[**Analysis**<span>Effects models, Pareto frontiers</span>](api/evaluation.md){.cbm-node}
+[**Analysis**<span>Effects models, per-arm CIs, Pareto frontiers</span>](api/evaluation.md){.cbm-node}
 </div>
 <p class="cbm-map-note" markdown>Dashed borders mark optional parts. Without `instances:`, each image is one feature vector of shape (N, D). With it, every stage runs per instance on (N, M, D) plus a validity mask; see the [SEG-MIL-CBM example](instance-bags.md).</p>
 </div>
@@ -94,13 +94,13 @@ patch features.
 |---|---|
 | Experiment configs | `configs/anchors/*.yaml`, `configs/ablations/*.yaml`, `src/cbm_eval/config.py` |
 | Datasets | `data/` — `waterbirds`, `cub`, `metashift`, `cifar10`, `cifar100`, `synthetic` |
-| Backbones | `backbones/` — `clip` (OpenCLIP), `dinov2`, `resnet`, `inception` (Inception-v3), `toy` |
+| Backbones | `backbones/` — `clip` (OpenCLIP), `dinov2`, `resnet`, `inception` (Inception-v3), `vgg` (VGG, fc7), `toy` |
 | Pipeline builder | `pipeline.py` (+ `registry.py`, `context.py`) |
 | Stage modules | `stages/` — one ABC per stage in `stages/base.py` |
 | Trained CBM | `model.py` — weights + cached concept scores, saved to `runs/<run_id>-s<seed>/` |
-| Evaluation suite | `evaluation/` — `shift`, `concepts`, `leakage`, `localization`, `keypoint_distance`, `part_iou`, `faithfulness` |
+| Evaluation suite | `evaluation/` — `shift`, `concepts`, `leakage`, `localization`, `keypoint_distance`, `part_iou`, `faithfulness`, `linear_probe` |
 | Results store | `results.py` — JSONL, one row per (run_id, seed) |
-| Analysis | `analysis.py` — seed aggregation, effects models, Pareto frontiers, effective robustness |
+| Analysis | `analysis.py` — seed aggregation, effects models, per-arm comparisons with t intervals (JSON for a results page), Pareto frontiers, effective robustness |
 
 ### Stages
 
@@ -115,6 +115,11 @@ patch features.
 
 How the stages divide the work:
 
+- **Discovery** names the concepts. `ConceptSet.names` is the key that `human` alignment and the
+  annotation-based evaluators match on; text encoders and detectors read `ConceptSet.texts`, which is
+  `meta["text"]` where a stage set it and the name otherwise. `dataset` sets it only with
+  `text: readable` (the dataset's `concept_text()`, e.g. `blue wing color` for CUB's
+  `has_wing_color::blue`); SAE concepts are vectors and need no text.
 - **Alignment** decides how concept neurons get their meaning. `clip` uses continuous pseudo-labels
   (teacher image–text similarity, as in Label-free CBM); `dino` uses binary pseudo-labels from an
   open-vocabulary detector; `human` uses dataset annotations; `weights` fixes each neuron to the
@@ -124,8 +129,9 @@ How the stages divide the work:
   `raw: true`), a CEM-style embedding mixed by
   concept probability, or a hard 0/1 bit (straight-through in joint training).
 - **Training** fits on cached frozen features by default. With `finetune: {epochs, lr, optimizer,
-  momentum, weight_decay, lr_step, lr_gamma, batch_size, patience, augment, num_workers}` it also
-  trains the backbone end to end (backbones with `trainable = True`: `inception`, `toy`): images go
+  momentum, weight_decay, lr_step, lr_gamma, batch_size, patience, augment, num_workers, input, precision,
+  channels_last, compile}` it also
+  trains the backbone end to end (backbones with `trainable = True`: `inception`, `vgg`, `toy`): images go
   through a trainable copy of the encoder, optimized with the concept layer (x → c phase of
   `independent`/`sequential`) or with layer and head (`joint`). Afterwards the run's inputs, and so
   every evaluator, use the fine-tuned encoder's features; it is saved as `runs/<run>/encoder.pt`.
@@ -133,5 +139,8 @@ How the stages divide the work:
   `part_iou`). With `aux: {weight, init_std}` it adds Koh et al.'s auxiliary concept head on the
   backbone's auxiliary tap (`Backbone.aux_dim`: Inception's `AuxLogits` on `Mixed_6e`). The head is
   trained only during `fit`, and in `joint` training its concepts also pass through the head.
+  The opt-in speed options `input: decoded` (needs a backbone with `batch_augment = True`:
+  `inception`, `vgg`), `precision: bf16`, `channels_last` and `compile` are described in
+  [Faster fine-tuning](training.md#faster-fine-tuning); they change results.
 - Non-CLIP backbones need a text-capable `teacher:` for `clip` alignment and the `clip`/`select`
   filters (see `configs/ablations/waterbirds_backbones.yaml`).

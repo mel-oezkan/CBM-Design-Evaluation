@@ -47,12 +47,13 @@ per-config means and the effect of each design choice with confidence intervals.
 | Training | `independent`, `sequential`, `joint` (+ `*_weighted`); options `finetune:`, `aux:` |
 
 - **Datasets:** Waterbirds, CUB, MetaShift, CIFAR-10 / CIFAR-100, synthetic
-- **Backbones:** OpenCLIP, DINOv2, ResNet, Inception-v3, toy
+- **Backbones:** OpenCLIP, DINOv2, ResNet, Inception-v3, VGG, toy
 - **Evaluation:** distribution shift (worst-group accuracy), concept accuracy, leakage,
-  localization, part localization, faithfulness
+  localization, part localization, faithfulness, and a linear-probe baseline
 
 Ready-made configs live in [`configs/anchors/`](configs/anchors) (including the
-[Koh et al. 2020 reproduction](docs/koh2020_reproduction.md) and SEG-MIL-CBM) and
+[Koh et al. 2020 reproduction](docs/koh2020_reproduction.md), SEG-MIL-CBM and the CUB discovery study,
+`cub_clip.yaml`) and
 [`configs/ablations/`](configs/ablations).
 
 ## Documentation
@@ -80,7 +81,8 @@ Every variant is a registered class, and config kwargs are its constructor kwarg
 [Contributing](docs/contributing.md) for how to add a component; the tests run fully offline:
 
 ```bash
-uv run pytest -q
+uv run pytest -q --testmon   # while working: only the tests your change touches
+uv run pytest -q             # full suite before a commit/PR
 ```
 
 <!-- --8<-- [start:status] -->

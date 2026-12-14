@@ -8,20 +8,40 @@ file covers the rules for changing the code without breaking the architecture.
 
 ```bash
 uv sync                      # core + dev (pytest); `uv sync --all-extras` for CLIP / HF / Claude
-uv run pytest -q             # fully offline, ~5 s; must stay green and offline
+uv run pytest -q --testmon   # while working: only the tests your change touches
+uv run pytest -q             # full suite, once before a commit/PR; ~35 s, must stay green and offline
 uv run pre-commit install    # once per clone: ruff-formats staged Python files on commit
 uv run --group docs properdocs build --strict   # docs site; must build without warnings
 uv run cbm-eval list         # every registered component, per registry
 uv run cbm-eval run configs/anchors/synthetic.yaml --seeds 0
 ```
 
+Don't rerun the full suite after every edit. `--testmon` reruns only the tests that execute the
+Python code you changed (its first run is a full run that records this). It misses two kinds of
+change, so run the full suite after them:
+
+- non-Python files: a YAML under `configs/` or test data;
+- module-level code: a class-level flag (`supports_bags`, `needs_patches`), a constant or a
+  registered name. Python runs it at import, so a test that only reads the value is not linked
+  to the file (flipping `Predictor.supports_bags` skips `test_bag_needs_a_bag_aware_predictor`).
+
+Anything heavier than the offline tests (feature extraction, runs on real data, GPU behaviour, data
+downloads) runs on Modal through `scripts/modal_ops.py`, never on the local machine. Total Modal
+spend never goes beyond the $30 monthly free credit: there is no billing override. Each `launch`
+prices its worst case (timeout × live hourly rate) and refuses without an approved dollar cap
+covering it, or when it does not fit the credit left after the worst cases of recent launches;
+`budget`, `watch` and `ledger` show the spend (`docs/getting-started.md`, *Run on Modal*). Do not
+`modal run` other scripts ad hoc: `koh2020_modal.py`, `speedup_bench_modal.py` and
+`cache_prune_modal.py` bypass the cap, so run them only after the owner approves a dollar estimate
+whose worst case fits the credit left (`modal_ops.py budget`).
+
 ## Architecture in one paragraph
 <!-- --8<-- [start:architecture] -->
 
 A run is an `ExperimentConfig` (`config.py`) → `PipelineBuilder` (`pipeline.py`) builds every
-component by name from a `Registry` (`registry.py`) → stages run in a fixed order
-(discovery → filtering chain → alignment → generation → predictor → training) against a shared
-`Context` (`context.py`) → the `TrainedCBM` (`model.py`) is scored by evaluators → one row per
+component by name from a `Registry` (`registry.py`) → stages run in a fixed order (discovery →
+filtering chain → alignment → generation → predictor → training) against a shared `Context`
+(`context.py`) → the `TrainedCBM` (`model.py`) is scored by evaluators → one row per
 `(run_id, seed)` goes to the JSONL `ResultsStore` (`results.py`) → `analysis.py` aggregates.
 Stages only talk through the typed containers in `structures.py` and `stages/base.py`
 (`ConceptSet`, `AlignedConcepts`, `ConceptLayer`, `PredictorHead`, `FeatureSplit`, `Bag`, ...).
@@ -50,13 +70,16 @@ Stages only talk through the typed containers in `structures.py` and `stages/bas
 4. **Shared state comes from `Context`, never from globals or re-loading.** Use `ctx.split()`,
    `ctx.inputs()`, `ctx.teacher_split()`, `ctx.encode_text()`, `ctx.instances()`, `ctx.parts()`.
    A split name may be an `eval_datasets:` alias, so reach raw data through `ctx.samples(split)` /
-   `ctx.source(split)` rather than `ctx.dataset.samples(split)`; `ctx.dataset` is the training dataset.
-   If a stage needs something new and reusable, add a cached accessor to `Context` instead of
-   computing it inside the stage.
+   `ctx.source(split)` rather than `ctx.dataset.samples(split)`; `ctx.dataset` is the training
+   dataset. If a stage needs something new and reusable, add a cached accessor to `Context` instead
+   of computing it inside the stage.
 5. **Stages are pure w.r.t. their inputs.** Return new objects (`concepts.subset(idx)`,
    a fresh `AlignedConcepts`) instead of mutating what you were given. Keep
    `ConceptSet.names`, `vectors` and `meta` row-aligned; record provenance in `meta`.
-   `Context` is a cache, not a channel between stages: stages read it and fill it only through
+   `names` are the key that annotations, parts and evaluators match on. Text encoders and detectors
+   read `concepts.texts` (`meta["text"]`, else the name), never `names`, and a cache of their output
+   is keyed on `concepts.text_key()`; otherwise `discovery: {name: dataset, text: readable}` is
+   silently ignored. `Context` is a cache, not a channel between stages: stages read it and fill it only through
    its cached accessors, and never assign its attributes. Only `PipelineBuilder` sets run state
    on it (e.g. `ctx.concepts` after filtering).
 6. **Support instance bags or refuse them loudly.** Tensors may be `(N, D)` or `(N, M, D)` with a
@@ -106,28 +129,32 @@ Kind-specific contracts:
   A shifted test set of another dataset sets `splits = ("test",)`, uses that dataset's class and
   concept names (matching is by name), and is used under `eval_datasets:`. Implement
   `class_concepts()` when concept labels are class-level, so unannotated eval domains inherit them.
-  `cache_key()` must include every constructor arg that changes the data.
+  Implement `concept_text()` when `concept_names` are keys rather than phrases (CUB's
+  `has_bill_shape::dagger`). `cache_key()` must include every constructor arg that changes the data.
 - **Backbone**: frozen; set `dim` (and `patch_grid`, `has_text` where applicable).
   `cache_key()` must identify the weights exactly; an arg that changes only `encode_text` (a prompt
-  template) goes in `text_key()` instead, so image-feature caches keep their key. Patch and text embeddings must live in the
-  same space as `encode_images`. A network built lazily (on first use) is built under
-  `rng_preserved()`. Import optional heavy deps (`open_clip`, `transformers`) inside
-  methods, not at module top level.
+  template) goes in `text_key()` instead, so image-feature caches keep their key. Patch and text
+  embeddings must live in the same space as `encode_images`. A network built lazily (on first use)
+  is built under `rng_preserved()`. Set `batch_augment = True` only with an `augment_batch` that
+  draws from the same distributions as `train_transform` (finetune `input: decoded`). Import
+  optional heavy deps (`open_clip`, `transformers`) inside methods, not at module top level.
 - **Generation**: subclass `ConceptLayer`, implement `represent` and set `rep_dim`; concept
   predictions stay in target space so interventions keep working. Set `represent_uses_x = False`
-  if `represent` ignores `x`; change the scores in `logits_from_normalized`, not `concept_logits`. Don't override `forward`:
-  training composes `logits_from_normalized` and `from_logits` (`activate`, interventions, `represent`) itself.
-  Override `from_logits` only when the representation needs the logits that `activate` loses
-  (`logits: {raw: true}`).
+  if `represent` ignores `x`; change the scores in `logits_from_normalized`, not `concept_logits`.
+  Don't override `forward`: training composes `logits_from_normalized` and `from_logits`
+  (`activate`, interventions, `represent`) itself. Override `from_logits` only when the
+  representation needs the logits that `activate` loses (`logits: {raw: true}`).
 - **Predictor**: return a `PredictorHead`; use `penalty()`/`proximal_step()`/`phases()` hooks
   rather than editing the training stages. Set `supports_bags = True` only if it pools over M, and
   `uses_features = False` on the head only if `forward` ignores `x_norm`.
 - **Training**: must respect `layer.frozen`, `aligned.has_targets`, `head.optimizer/lr` and
   `head.phases()`; return a flat `dict[str, float]` log, and report every epoch to `ctx.history`
-  (pass `log=self._history.phase(<phase>)` to `optimize` / `optimize_images`). Losses are hooks on the training base
-  class: `_task_loss(logits, batch)` (cross-entropy) and `_concept_loss(layer, batch, logits=None)` (selected by
-  `concept_loss:`, using the caller's `logits` if given, else `batch.concept_logits(layer)`). A new loss is a subclass of `Sequential`/`Joint`/`Independent` that overrides
-  one hook and is registered under its own name; don't add a `loss:` string switch.
+  (pass `log=self._history.phase(<phase>)` to `optimize` / `optimize_images`). Losses are hooks on
+  the training base class: `_task_loss(logits, batch)` (cross-entropy) and
+  `_concept_loss(layer, batch, logits=None)` (selected by `concept_loss:`, using the caller's
+  `logits` if given, else `batch.concept_logits(layer)`). A new loss is a subclass of
+  `Sequential`/`Joint`/`Independent` that overrides one hook and is registered under its own name;
+  don't add a `loss:` string switch.
 - **Concept scorer**: if it caches scores, keep its output-relevant args in `self.kw` and build the
   key from `cache_key()` (see `GroundingDINOScorer`).
 - **Evaluator**: return a flat `dict[str, float]` with **unprefixed** keys — the pipeline prefixes
@@ -141,7 +168,8 @@ Kind-specific contracts:
 - `run_id` is a hash of `ExperimentConfig.to_dict()` minus `name/seed/paths/device/tags`.
   Adding a top-level config key or changing `to_dict()` changes every run id — only do it the way
   `instances` was added (omit the key when unset). Renaming a registered name or a constructor
-  kwarg also invalidates existing results; prefer adding a new kwarg with the old behaviour as default.
+  kwarg also invalidates existing results; prefer adding a new kwarg with the old behaviour as
+  default.
 - **The run_id hashes the config, not the code.** Constructor defaults and implementation details
   are invisible to it, and `sweep` skips every `(run_id, seed)` already in the results file. So
   never change a default or a variant's behaviour in place: add a kwarg whose default keeps the
@@ -163,9 +191,10 @@ Kind-specific contracts:
 - Randomness flows from `cfg.seed` (`seed_everything`); don't create unseeded generators.
 - A cache miss must not advance the global RNG: compute it under `utils.rng_preserved()` (as
   `load_features`, the instance sources and `GroundingDINOScorer` do), so the first run of a config
-  on a cold cache equals every later run. The same holds for a network a backbone builds on first use
-  (`InceptionBackbone.frozen`) and for side work such as W&B tracking.
-- Training defaults to CPU; devices come from `utils.resolve_device` and the config, not hard-coded `.cuda()`.
+  on a cold cache equals every later run. The same holds for a network a backbone builds on first
+  use (`InceptionBackbone.frozen`) and for side work such as W&B tracking.
+- Training defaults to CPU; devices come from `utils.resolve_device` and the config, not
+  hard-coded `.cuda()`.
 
 ## Where things do NOT go
 
@@ -192,15 +221,23 @@ enough. First check `gh issue list --search` for an existing issue and comment t
 duplicating it. Before filing, read `docs/issues.md`: it sets the title, sections, labels,
 evidence rules and what a session must not do. Every issue opens with a short abstract and a
 key-facts table, shows the problem as a diagram or table before explaining it, and is written in
-Simplified Technical English (short active sentences, one name per thing). In short, an issue states:
+Simplified Technical English (short active sentences, one name per thing). In short, an issue
+states:
 
-- what goes wrong, with a minimal reproduction (a config or a few lines on the synthetic dataset and `toy` backbone);
+- what goes wrong, with a minimal reproduction (a config or a few lines on the synthetic dataset
+  and `toy` backbone);
 - where it happens (`file:line`) and, if known, the cause;
 - whether a fix would change existing results. If it would, existing runs need `--force` or a new
   results file (see the reproducibility invariants above), so say which runs are affected.
 
 Then link the issue in your reply to the user, and in the PR or commit where the problem came up.
-Also add it to the issue map, and mark closed issues there (`docs/issues.md`, *Update the issue map*).
+Also add it to the issue map, and mark closed issues there (`docs/issues.md`, *Update the issue
+map*).
+
+Future work that nobody has decided to do (a study direction, a parked PR) is an `idea` issue
+(`docs/issues.md`, *Ideas*). Before you propose future work, read `gh issue list -l idea`; add to an
+existing idea in its comments instead of opening a second one. Only the owner decides to do,
+park or drop an idea.
 
 ## Style
 

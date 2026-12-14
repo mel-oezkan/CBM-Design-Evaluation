@@ -25,7 +25,9 @@ def _normalize(name: str) -> str:
 
 @FILTERING.register("rules")
 class RuleFilter(Filter):
-    """Text rules: length limits, near-duplicate names, and concepts that name a class."""
+    """Text rules: length limits, near-duplicate names, and concepts that name a class.
+
+    The rules act on ``names``, not ``texts``, so ``discovery.text`` never changes what they keep."""
 
     def __init__(
         self,

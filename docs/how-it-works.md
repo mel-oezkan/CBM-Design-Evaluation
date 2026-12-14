@@ -194,5 +194,5 @@ checks them and fails with a message naming the config key to change:
 | `human` alignment | only concepts that match the dataset's annotated names are kept, so pair it with `discovery: dataset`; if none match, the run fails |
 | `clip` alignment, `clip`/`select` filters with a non-CLIP backbone | set a text-capable `teacher:` (e.g. CLIP) to compute the similarities |
 | `instances:` (bags of segments or patches) | the predictor must pool over them (`mil`); see the [SEG-MIL-CBM example](instance-bags.md) |
-| `training.finetune` | the backbone must be trainable (`inception`, `toy`), and patch-based evaluators and `instances:` are unavailable |
+| `training.finetune` | the backbone must be trainable (`inception`, `vgg`, `toy`), and patch-based evaluators and `instances:` are unavailable |
 | `*_weighted` training | binary image-level targets (`human`, no bags) |

@@ -42,6 +42,7 @@ CUB, mean ± 2 SD over 3 seeds, from the paper (fine-tuned backbone):
 | `configs/anchors/cub_koh2020_frozen.yaml` | Joint bottleneck (λ = 0.01), same |
 | `configs/ablations/cub_koh2020_frozen*.yaml` | Undo one detail of the authors' code at a time |
 | `configs/anchors/cub_koh2020{,_independent,_sequential}.yaml` | Fine-tuned arm |
+| `configs/ablations/cub_koh2020_speed.yaml` | Fine-tuned joint model with the fine-tuning speed options: `input: decoded` and `precision: bf16` one at a time, and together with `channels_last` |
 
 Each anchor's header comment lists what matches the authors' code and what does not.
 
@@ -135,6 +136,8 @@ uv run cbm-eval analyze --results results/cub_koh2020_frozen.jsonl --metric conc
 unpacks CUB on the worker and expects the authors' split on the Modal volume `cbm-koh2020` under
 `data/CUB_processed`, plus a Modal secret named `wandb` (every run streams its epoch history and metrics to W&B). Install
 the client with `uv sync --extra modal` and authenticate once with `uv run modal setup`.
+This script does not go through the dollar cap of `scripts/modal_ops.py` (see
+[Run on Modal](getting-started.md#run-on-modal)): get the owner's approval of a cost estimate first.
 Augmented views on the volume that no run used for 5 days are deleted (see
 [Data](data.md)); a later launch extracts them again.
 

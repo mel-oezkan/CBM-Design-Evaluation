@@ -189,7 +189,7 @@ multiple-instance assumption. See the [SEG-MIL-CBM example](instance-bags.md).
 
 With `augment: {views: V}`, the backbone stays frozen, but step 1 and `joint` train on augmented
 images, as fine-tuning does. `V` copies of every training image under the backbone's
-`train_transform` (for `inception`, Koh et al.'s color jitter, random resized crop and flip) are
+`train_transform` (for `inception` and `vgg`, Koh et al.'s color jitter, random resized crop and flip) are
 encoded once and cached as `(N, V, D)` float16 features (`Context.augmented`). Each optimizer step
 reads one randomly drawn view per image. Validation, the head of `independent` / `sequential` and
 evaluation use the clean features.
@@ -217,13 +217,45 @@ The encoder gets its own optimizer (`optimizer: sgd` with `momentum`, or `adam`,
 keep the optimizers described above. Afterwards, every evaluator reads the fine-tuned encoder's
 features, and the encoder is saved to `runs/<run>/encoder.pt`.
 
-Only backbones that support it (`inception`, `toy`) can be fine-tuned. It can't be combined with
+Only backbones that support it (`inception`, `vgg`, `toy`) can be fine-tuned. It can't be combined with
 `instances:` or with evaluators that read patch features (`localization`, `keypoint_distance`,
 `part_iou`). See `configs/anchors/cub_koh2020.yaml` for a full example. With `train_on_val`
 (`joint`) or `concept_train_on_val` (step 1 of `independent` / `sequential`), the fine-tuned phase
 also trains on the validation images, augmented like the training images, and selects by training
 accuracy as on a frozen backbone. It can't be combined with `augment:`, because it augments the
 images itself.
+
+### Faster fine-tuning
+
+By default the dataloader workers decode every training JPEG and augment it with PIL, in every
+epoch. On an A100 this is the limit: 8 workers deliver about 456 images/s, while the GPU trains
+Inception-v3 at 580 images/s in fp32 and 1,117 images/s in bf16 with channels-last memory
+(`reports/speedups.html`). Four opt-in `finetune:` options remove that limit:
+
+| Option | Default | What it does |
+|---|---|---|
+| `input: decoded` | `pil` | Decodes the training images once (`Context.decoded`: uint8 at their own size, 3.23 GB for CUB train + val) and keeps them on the training device. Each batch is augmented there by the backbone's `augment_batch` (`inception`, `vgg`). |
+| `precision: bf16` | `fp32` | Runs the encoder's training forward pass under bf16 autocast. Weights, concept layer, head, validation and evaluation stay fp32. |
+| `channels_last: true` | `false` | Channels-last memory for the encoder and its batches; faster convolutions on tensor-core GPUs. |
+| `compile: true` | `false` | Runs the encoder's training forward pass through `torch.compile`, which fuses the operations between the convolutions into Triton kernels. Compiling takes minutes once per run. |
+
+```yaml
+finetune: {epochs: 1000, ..., input: decoded, precision: bf16, channels_last: true}
+```
+
+With `input: decoded`, the training images are padded once into one tensor (4.5 GB for CUB), so
+each batch is one gather. If padding would more than double the memory, they stay a list and each
+batch is padded on its own; both give the same crops. `input: decoded` draws its crops, flips and
+colour jitter from the same distributions as
+`train_transform`, from a generator seeded by the run's seed, so a run repeats exactly and no
+longer depends on `num_workers`. The pixels differ from the PIL path: `roi_align` resamples the
+crop, and the jitter runs after the crop (see `backbones/augment.py`). These options, and
+`compile` (other rounding, other dropout draws), therefore change results.
+`configs/ablations/cub_koh2020_speed.yaml` compares them with the original path over three seeds;
+the anchors keep the original path until then.
+
+The augmentation settings are Koh et al.'s (`KOH_*` in `backbones/augment.py`). No config key
+changes them yet, and the first decoded batch logs a warning that says so.
 
 ## Auxiliary concept head
 
