@@ -132,11 +132,12 @@ Kind-specific contracts:
   Implement `concept_text()` when `concept_names` are keys rather than phrases (CUB's
   `has_bill_shape::dagger`). `cache_key()` must include every constructor arg that changes the data.
 - **Backbone**: frozen; set `dim` (and `patch_grid`, `has_text` where applicable).
-  `cache_key()` must identify the weights exactly. Patch and text embeddings must live in the
-  same space as `encode_images`. A network built lazily (on first use) is built under
-  `rng_preserved()`. Set `batch_augment = True` only with an `augment_batch` that draws from the
-  same distributions as `train_transform` (finetune `input: decoded`). Import optional heavy deps
-  (`open_clip`, `transformers`) inside methods, not at module top level.
+  `cache_key()` must identify the weights exactly; an arg that changes only `encode_text` (a prompt
+  template) goes in `text_key()` instead, so image-feature caches keep their key. Patch and text
+  embeddings must live in the same space as `encode_images`. A network built lazily (on first use)
+  is built under `rng_preserved()`. Set `batch_augment = True` only with an `augment_batch` that
+  draws from the same distributions as `train_transform` (finetune `input: decoded`). Import
+  optional heavy deps (`open_clip`, `transformers`) inside methods, not at module top level.
 - **Generation**: subclass `ConceptLayer`, implement `represent` and set `rep_dim`; concept
   predictions stay in target space so interventions keep working. Set `represent_uses_x = False`
   if `represent` ignores `x`; change the scores in `logits_from_normalized`, not `concept_logits`.
