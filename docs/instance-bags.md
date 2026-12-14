@@ -49,8 +49,12 @@ other bag-based methods can reuse them:
 
     ```text
     ValueError: `instances: patches` gives each image a bag of instances; use a bag-aware
-    predictor such as {name: mil}, not 'dense'
+    predictor such as {name: mil}, not 'dense' (or a generation that pools the bag, such as
+    {name: cross_attention})
     ```
+
+    A generation can pool the bag instead (`Generation.pools_instances`, set by `cross_attention`);
+    then the head sees one vector per image and `PipelineBuilder` asks for an image-level predictor.
 
 - **A top-level `instances:` config key**. `ExperimentConfig.to_dict()` leaves it out when it is
   unset, so the run ids of every existing config stay the same.

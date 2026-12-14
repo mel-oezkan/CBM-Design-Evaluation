@@ -2,8 +2,8 @@
 
 Re-implements the two localization metrics of ProtoCBM (github.com/pascal0012/ProtoCBM,
 ``localization/``) on this codebase's concept maps: the concept layer applied to patch features,
-the per-patch concept scores of a patch bag, or (for segment bags) each patch's best covering
-segment.
+the per-patch concept scores of a patch bag (the attention, for ``cross_attention``), or (for
+segment bags) each patch's best covering segment.
 
 Per image and part group, the concepts that belong to the group are scored with
 ``select="argmax"`` (the one with the highest image-level score, as in ProtoCBM) or
@@ -102,11 +102,16 @@ class _PartEvaluator(Evaluator):
         inst = ctx.instances(self.split)
         if inst.regions is None and not inst.grid_aligned:
             return
+        layer = cbm.model.layer.eval()
         for start in range(0, len(inst), self.batch_size):
             sl = slice(start, start + self.batch_size)
-            c_hat = cbm.predict(inst.features[sl], bag=inst.bag[sl])[1][
-                ..., ks
-            ].float()  # (B, M, K')
+            if layer.pools_instances:  # the layer's attention is the map
+                with torch.no_grad():
+                    c_hat = layer.attention(inst.features[sl].float())[..., ks]
+            else:
+                c_hat = cbm.predict(inst.features[sl], bag=inst.bag[sl])[1][
+                    ..., ks
+                ].float()  # (B, M, K')
             lo = c_hat.masked_fill(~inst.mask[sl][..., None], math.inf).amin(
                 1, keepdim=True
             )  # (B, 1, K')

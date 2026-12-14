@@ -9,7 +9,8 @@ dataset concept (by name) and are present in an image are scored.
 
 With instance bags the instances themselves are the map: the pointing game asks whether the
 instance scoring highest for a concept covers the part, and ``pointing_chance`` is the share of
-the image's instances that do.
+the image's instances that do. A layer that pools the bag itself (``cross_attention``) is scored
+on its attention over the instances instead.
 """
 
 from __future__ import annotations
@@ -77,7 +78,17 @@ class LocalizationEvaluator(Evaluator):
         inst = ctx.instances(self.split)
         if inst.regions is None and not inst.grid_aligned:
             return {}
-        c_hat = cbm.predict(inst.features, bag=inst.bag)[1][..., ks]  # (N, M, K')
+        layer = cbm.model.layer.eval()
+        if layer.pools_instances:  # the layer's attention is the map
+            with torch.no_grad():
+                c_hat = torch.cat(
+                    [
+                        layer.attention(inst.features[i : i + self.batch_size].float())
+                        for i in range(0, len(inst), self.batch_size)
+                    ]
+                )[..., ks]
+        else:
+            c_hat = cbm.predict(inst.features, bag=inst.bag)[1][..., ks]  # (N, M, K')
         parts = fs.part_masks[:, js, :]  # (N, K', P)
         if inst.grid_aligned:  # instance i is patch i
             covers = parts.transpose(1, 2)  # (N, M=P, K')
