@@ -385,10 +385,8 @@ def profile_finetune_epoch(epochs: int = 2) -> dict:
         torch.manual_seed(1)
         torch.backends.cudnn.benchmark = variant != "current"
         encoder = ctx.backbone.encoder().to(dev)
-        layer = builder.generation.build(ctx.feat_dim, aligned).to(dev)
-        head = builder.predictor.build(layer.rep_dim, ctx.num_classes, ctx.feat_dim).to(
-            dev
-        )
+        layer = builder.build_layer(ctx, aligned).to(dev)
+        head = builder.build_head(layer, ctx).to(dev)
         fast = variant == "bf16+channels_last"
         fmt = torch.channels_last if fast else torch.contiguous_format
         encoder = encoder.to(memory_format=fmt)

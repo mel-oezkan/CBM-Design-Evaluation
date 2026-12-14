@@ -219,7 +219,11 @@ class Generation(ABC):
     needs_text: bool = False
 
     @abstractmethod
-    def build(self, in_dim: int, aligned: AlignedConcepts) -> ConceptLayer: ...
+    def build(
+        self, in_dim: int, aligned: AlignedConcepts, text: torch.Tensor | None = None
+    ) -> ConceptLayer:
+        """``text``: (K, D) concept embeddings, passed only when ``needs_text`` is set; build the
+        layer through ``PipelineBuilder.build_layer`` so that it is."""
 
 
 class PredictorHead(nn.Module):
@@ -258,6 +262,9 @@ class PredictorHead(nn.Module):
 class Predictor(ABC):
     supports_bags: bool = (
         False  # True when the head pools an instance axis (needed with `instances:`)
+    )
+    reads_features: bool = (
+        False  # True when the head also reads the raw features (``residual``)
     )
 
     @abstractmethod

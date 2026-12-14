@@ -106,7 +106,9 @@ class CrossAttentionLayer(ScoreLayer):
 
     ``z_m`` is the raw patch token, ``mu`` its training mean, ``x_m`` the standardized token (as in
     every layer), ``q_k`` the concept's query and ``(w_k, b_k)`` its row of ``linear``. ``W_K`` starts
-    as the identity, so text queries start as the patch-text cosine of the backbone's joint space.
+    as the identity, so text queries start as the cosine between the text embedding and the
+    *centered* patch token ``z_m - mu`` (the raw token when ``standardize`` is off). Centering removes
+    the component all patches share (large in CLIP), so the map differs from the zero-shot cosine.
     The logits are per image (N, K), so the predictor sees one vector per image; ``alpha`` is the
     concept's map (``attention``). Padded bags are refused: the softmax would attend to padding.
     """
@@ -152,11 +154,18 @@ class CrossAttentionLayer(ScoreLayer):
     def attention(self, x: torch.Tensor) -> torch.Tensor:
         return self._attention(self.normalize(x))
 
+    def _raw_scores(self, x_norm: torch.Tensor) -> torch.Tensor:
+        """(N, M, D) -> (N, K) attention-weighted patch scores, before dropout and calibration."""
+        return (self._attention(x_norm) * self.linear(x_norm)).sum(1)
+
     def logits_from_normalized(self, x_norm: torch.Tensor) -> torch.Tensor:
-        alpha = self._attention(x_norm)
-        if self.dropout is not None:
-            x_norm = self.dropout(x_norm)
-        return ((alpha * self.linear(x_norm)).sum(1) - self.c_mean) / self.c_std
+        if self.dropout is None:
+            return (self._raw_scores(x_norm) - self.c_mean) / self.c_std
+        alpha = self._attention(
+            x_norm
+        )  # the attention sees every feature; only the readout drops
+        raw = (alpha * self.linear(self.dropout(x_norm))).sum(1)
+        return (raw - self.c_mean) / self.c_std
 
     @torch.no_grad()
     def calibrate(self, x: torch.Tensor, bag: Bag | None = None) -> None:
@@ -164,9 +173,11 @@ class CrossAttentionLayer(ScoreLayer):
             return
         if bag is not None and bag.padded:
             raise ValueError(_UNPADDED + "; this bag is padded")
-        self.c_mean.zero_(), self.c_std.fill_(1.0)
         raw = torch.cat(
-            [self.concept_logits(x[i : i + 256]) for i in range(0, len(x), 256)]
+            [
+                self._raw_scores(self.normalize(x[i : i + 256]))
+                for i in range(0, len(x), 256)
+            ]
         )
         self.c_mean.copy_(raw.mean(0))
         self.c_std.copy_(raw.std(0).clamp_min(1e-6))
@@ -250,7 +261,7 @@ class CrossAttention(_LinearOptions):
     ``queries: text`` starts each query from the concept's embedding in backbone space (the text
     encoder of a CLIP backbone, or ``ConceptSet.vectors``); ``learned`` draws them at random.
     ``train_queries`` and ``key_proj`` (a D x D key map, identity at start) make the attention
-    trainable; with both off, the map is the fixed patch-text cosine. ``temperature`` sharpens the
+    trainable; with both off, the map is the fixed cosine between text and centered patch tokens. ``temperature`` sharpens the
     softmax over patches. The attention is unsupervised: only the concept and task losses train it.
 
     Related to the Concept Transformer (Rigotti et al., ICLR 2022), which also scores concepts by
@@ -279,12 +290,12 @@ class CrossAttention(_LinearOptions):
         )
         self.needs_text = queries == "text"
 
-    def build(self, in_dim, aligned, text: torch.Tensor | None = None):
+    def build(self, in_dim, aligned, text=None):
         if self.queries == "text":
             if text is None:
                 raise RuntimeError(
                     "`generation: {name: cross_attention, queries: text}` needs the concepts' text "
-                    "embeddings; build it through PipelineBuilder, or use `queries: learned`"
+                    "embeddings; build it with PipelineBuilder.build_layer, or use `queries: learned`"
                 )
             q = text
         else:

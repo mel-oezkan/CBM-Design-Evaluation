@@ -92,6 +92,8 @@ def test_save_and_load_give_the_same_predictions(base_cfg):
     [
         ({"instances": None}, "set `instances"),
         ({"stages.predictor": {"name": "mil"}}, "image-level predictor"),
+        # refused before any data or alignment work
+        ({"stages.predictor": {"name": "residual"}}, "concept-only predictor"),
     ],
 )
 def test_builder_refuses(base_cfg, override, match):
@@ -102,7 +104,6 @@ def test_builder_refuses(base_cfg, override, match):
 @pytest.mark.parametrize(
     "override,match",
     [
-        ({"stages.predictor": {"name": "residual"}}, "concept-only predictor"),
         ({"stages.alignment": {"name": "segment_clip"}}, "image-level alignment"),
     ],
 )
@@ -152,13 +153,26 @@ def test_logits_are_attention_weighted_patch_scores():
     )
 
 
-def test_identity_keys_start_at_the_patch_query_cosine():
+def test_identity_keys_start_at_the_centered_patch_query_cosine():
     layer = _layer(temperature=1.0)
-    x = torch.randn(2, 6, 5)
+    x = torch.randn(2, 6, 5) * 3 + 2  # a shared offset, as CLIP patch tokens have
+    layer.fit_input_stats(x)
     cos = torch.nn.functional.cosine_similarity(
-        x[:, :, None], layer.queries[None, None], dim=-1
+        (x - layer.x_mean)[:, :, None], layer.queries[None, None], dim=-1
     )
-    assert torch.allclose(layer.attention(x), cos.softmax(1), atol=1e-6)
+    assert torch.allclose(layer.attention(x), cos.softmax(1), atol=1e-5)
+
+
+def test_calibration_ignores_dropout():
+    x = torch.randn(8, 6, 5)
+    plain, dropped = _layer(), _layer(dropout=0.5)
+    plain.target_type = dropped.target_type = None
+    dropped.train()
+    state = torch.random.get_rng_state()
+    plain.calibrate(x), dropped.calibrate(x)
+    assert torch.equal(torch.random.get_rng_state(), state)  # no dropout draws
+    assert torch.allclose(plain.c_mean, dropped.c_mean)
+    assert torch.allclose(plain.c_std, dropped.c_std)
 
 
 def test_refuses_padded_bags():

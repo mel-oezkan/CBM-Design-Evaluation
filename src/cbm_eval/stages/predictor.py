@@ -105,6 +105,8 @@ class Sparse(Predictor):
 
 @PREDICTOR.register("residual")
 class Residual(Predictor):
+    reads_features = True
+
     def __init__(self, residual_lam: float = 1e-3, sequential: bool = True):
         self.residual_lam, self.sequential = residual_lam, sequential
 

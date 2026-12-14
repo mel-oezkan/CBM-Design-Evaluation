@@ -74,6 +74,12 @@ class PipelineBuilder:
                 f"`generation: {st['generation']['name']}` attends over each image's patches; "
                 "set `instances: {name: patches}`"
             )
+        if pools and self.predictor.reads_features:
+            raise ValueError(
+                f"`generation: {st['generation']['name']}` pools patch bags, but `predictor: "
+                f"{st['predictor']['name']}` also reads the raw (N, M, D) features; use a "
+                "concept-only predictor such as {name: dense} or {name: sparse}"
+            )
         if pools and self.predictor.supports_bags:
             raise ValueError(
                 f"`generation: {st['generation']['name']}` pools each bag into one vector per image; "
@@ -220,8 +226,8 @@ class PipelineBuilder:
         )  # a reused Context must not carry a previous run's fine-tuned encoder
         ctx.history = history if history is not None else History()
         aligned = self.alignment.fit(concepts, ctx)
-        layer = self._layer(ctx, aligned)
-        head = self._head(layer, ctx)
+        layer = self.build_layer(ctx, aligned)
+        head = self.build_head(layer, ctx)
         if self.training.needs_aux and ctx.backbone.aux_dim is None:
             raise ValueError(
                 f"`stages.training.aux` needs a backbone with an auxiliary feature tap; "
@@ -258,7 +264,7 @@ class PipelineBuilder:
         cbm.cache_scores(ctx)
         return cbm
 
-    def _layer(self, ctx: Context, aligned) -> ConceptLayer:
+    def build_layer(self, ctx: Context, aligned) -> ConceptLayer:
         """The generation's concept layer; one with ``needs_text`` gets the concepts' (K, D)
         embeddings in backbone space."""
         if not self.generation.needs_text:
@@ -276,9 +282,11 @@ class PipelineBuilder:
             )
         return self.generation.build(ctx.feat_dim, aligned, text=text)
 
-    def _head(self, layer: ConceptLayer, ctx: Context) -> PredictorHead:
+    def build_head(self, layer: ConceptLayer, ctx: Context) -> PredictorHead:
         head = self.predictor.build(layer.rep_dim, ctx.num_classes, ctx.feat_dim)
-        if layer.pools_instances and head.uses_features:
+        if (
+            layer.pools_instances and head.uses_features
+        ):  # backstop for heads without the flag
             raise ValueError(
                 f"`generation: {self.cfg.stages['generation']['name']}` pools patch bags, but "
                 f"`predictor: {self.cfg.stages['predictor']['name']}` also reads the raw (N, M, D) "
@@ -303,8 +311,8 @@ class PipelineBuilder:
                 f"Alignment '{self.cfg.stages['alignment']['name']}' changed the concepts saved in "
                 f"{run_dir}; the run cannot be rebuilt from its config"
             )
-        layer = self._layer(ctx, aligned)
-        head = self._head(layer, ctx)
+        layer = self.build_layer(ctx, aligned)
+        head = self.build_head(layer, ctx)
         model = CBM(layer, head)
         model.load_state_dict(torch.load(run_dir / "model.pt", map_location="cpu"))
         encoder = None
