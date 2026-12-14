@@ -12,8 +12,8 @@ downloaded on the launching machine. The working tree (not just the last commit)
 
 - ``data/`` and ``.cache/`` are the project Volume's ``data/`` and ``cache/``. The Volume's ``data/`` holds
   ``CUB_200_2011.tgz`` and the authors' split ``CUB_processed/``, not the unpacked images: a CUB command
-  unpacks them first. Dataset cache keys contain the resolved root (``/vol/data/...`` here), so the
-  feature caches that ``koh2020_modal.py`` filled (root on local disk) do not hit;
+  unpacks them first (``source scripts/cub_workdir.sh``: to local disk in ``/root/work``, where the
+  feature caches on the Volume hit; dataset cache keys contain the resolved root);
 - ``runs/`` and ``results/`` are ``ops/<launch_id>/`` on the Volume, next to ``log.txt`` (the command's
   combined stdout/stderr) and ``launch.json`` (what was launched, from which commit);
 - ``cbm-eval`` is on the PATH, as after ``uv sync`` locally.

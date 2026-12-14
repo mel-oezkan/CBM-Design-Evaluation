@@ -251,3 +251,72 @@ def test_fetch_puts_the_launch_dir_at_dest(monkeypatch, tmp_path):
     assert (dest / "notes.txt").exists() and sorted(
         p.name for p in dest.parent.iterdir()
     ) == ["L1"]
+
+
+SCRIPTS = Path(__file__).parents[1] / "scripts"
+
+
+def test_cbm_modal_is_the_only_modal_app():
+    # every container must come from `modal_ops.py launch` (worst case priced, cap enforced); a second
+    # Modal app under scripts/ could be `modal run` without the cap (#92)
+    apps = sorted(p.name for p in SCRIPTS.glob("*.py") if "modal.App(" in p.read_text())
+    assert apps == ["cbm_modal.py"]
+    tree = ast.parse((SCRIPTS / "cbm_modal.py").read_text())
+    functions = [
+        f.name
+        for f in ast.walk(tree)
+        if isinstance(f, ast.FunctionDef)
+        and any("app.function" in ast.unparse(d) for d in f.decorator_list)
+    ]
+    assert functions == ["sh"]
+
+
+def test_cub_workdir_unpacks_cub_and_links_the_launch_dirs(tmp_path):
+    import shutil
+    import subprocess
+    import tarfile
+
+    repo, work = tmp_path / "repo", tmp_path / "work"
+    (repo / "scripts").mkdir(parents=True)
+    shutil.copy(SCRIPTS / "cub_workdir.sh", repo / "scripts")
+    for d in ("configs", ".cache", "runs", "results", "data/CUB_processed"):
+        (repo / d).mkdir(parents=True)
+    src = tmp_path / "CUB_200_2011"
+    src.mkdir()
+    (src / "images.txt").write_text("1 a.jpg\n")
+    with tarfile.open(repo / "data" / "CUB_200_2011.tgz", "w:gz") as t:
+        t.add(src, "CUB_200_2011")
+
+    def source(then):
+        return subprocess.run(
+            ["bash", "-c", f"source scripts/cub_workdir.sh && {then}"],
+            cwd=repo,
+            env={"CUB_WORKDIR": str(work), "PATH": "/usr/bin:/bin"},
+            capture_output=True,
+            text=True,
+        )
+
+    r = source("pwd && ls results >/dev/null")
+    assert r.returncode == 0, r.stderr
+    assert Path(r.stdout.strip()).resolve() == work.resolve()
+    assert (work / "data" / "CUB_200_2011" / "images.txt").is_file()
+    assert (work / "results").resolve() == (repo / "results").resolve()
+    assert (work / "data" / "CUB_processed").resolve() == (
+        repo / "data" / "CUB_processed"
+    ).resolve()
+    assert source("true").returncode == 0  # a second launch reuses the unpacked images
+
+    (repo / "data" / "CUB_200_2011.tgz").unlink()
+    r = source("echo ran")
+    assert r.returncode != 0 and "ran" not in r.stdout
+    assert "prepare_data.py cub" in r.stderr
+
+
+def test_speedup_bench_imports_without_modal_or_cuda():
+    spec = importlib.util.spec_from_file_location(
+        "speedup_bench", SCRIPTS / "speedup_bench.py"
+    )
+    bench = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bench)
+    assert set(bench.BENCHES) == {"main", "training", "epoch", "profile"}
+    assert "import modal" not in (SCRIPTS / "speedup_bench.py").read_text()

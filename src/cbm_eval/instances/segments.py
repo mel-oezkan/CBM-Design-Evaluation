@@ -382,8 +382,12 @@ class GroundedSAM(SegmentSource):
         key = super().segment_key(ctx)
         if (
             self.top_k is not None and ctx.teacher is not None
-        ):  # the teacher ranks concepts per image
+        ):  # the teacher ranks concepts per image by text
             key["teacher"] = ctx.teacher.cache_key()
+            if (
+                text := ctx.teacher.text_key()
+            ):  # nested, so a text entry can't overwrite an image-weight entry
+                key["teacher"] = {**key["teacher"], "text": text}
         return key
 
     def prepare(self, ctx, split):

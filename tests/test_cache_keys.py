@@ -10,7 +10,9 @@ from types import SimpleNamespace
 import pytest
 import torch
 
+from cbm_eval.backbones.clip import CLIPBackbone
 from cbm_eval.backbones.inception import InceptionBackbone
+from cbm_eval.backbones.vgg import VGGBackbone
 from cbm_eval.backbones.toy import ToyBackbone
 from cbm_eval.data.cifar import CIFAR10, CIFAR100
 from cbm_eval.data.cub import CUB
@@ -57,6 +59,18 @@ def init_params(cls) -> set[str]:
     return names
 
 
+def _clip(
+    model: str = "ViT-B-16",
+    pretrained: str = "openai",
+    template: str = "{}",
+    image_size: int = 224,
+):
+    """A ``CLIPBackbone`` without ``__init__``, which loads OpenCLIP weights; only the keyed attributes."""
+    bb = CLIPBackbone.__new__(CLIPBackbone)
+    bb.model_name, bb.pretrained, bb.template = model, pretrained, template
+    return bb
+
+
 def _metadata(root, header: str):
     root.mkdir(parents=True, exist_ok=True)
     (root / "metadata.csv").write_text(header + "\n")
@@ -96,6 +110,20 @@ CASES = {
             "grid": "patch_grid metadata only; patch features come from the synthetic dataset"
         },
     ),
+    "clip": (
+        CLIPBackbone,
+        _clip,
+        lambda o: {**o.cache_key(), "text": o.text_key()},  # image and text identity
+        {
+            "model": "ViT-L-14",
+            "pretrained": "laion2b_s32b_b82k",
+            "template": "a photo of {}",
+        },
+        {
+            "image_size": "sets patch_grid only; it must equal the model's input size, which the preprocessing "
+            "fixes, so one model has one valid value"
+        },
+    ),
     "inception": (
         InceptionBackbone,
         lambda **kw: InceptionBackbone(**kw),
@@ -107,6 +135,13 @@ CASES = {
             "std": [2.0, 2.0, 2.0],
             "eval_resize": False,
         },
+        {},
+    ),  # weights load lazily, so nothing is downloaded
+    "vgg": (
+        VGGBackbone,
+        lambda **kw: VGGBackbone(**kw),
+        lambda o: o.cache_key(),
+        {"model": "vgg11_bn", "weights": None, "image_size": 160},
         {},
     ),  # weights load lazily, so nothing is downloaded
     "grounding_dino": (
@@ -271,6 +306,26 @@ def test_patch_feature_cache_keys_on_keypoints(tmp_path):
     assert cache() == before
     load_features(ds, bb, "test", tmp_path, patches=True)
     assert len(cache()) == len(before) + 1
+
+
+def test_grounded_segment_key_includes_the_teachers_text_template():
+    """``top_k`` ranks concepts with the teacher's text embeddings, so CLIP's ``template`` keys the
+    segments (#94); the default ``"{}"`` keeps the older keys."""
+    key = lambda teacher, **kw: GroundedSAM(**kw).cache_key(
+        SimpleNamespace(concepts=CTX.concepts, teacher=teacher)
+    )
+    plain, photo = key(_clip()), key(_clip(template="a photo of {}"))
+    assert plain != photo
+    assert (
+        plain["segments"]["teacher"] == _clip().cache_key()
+    )  # unchanged for the default template
+    assert photo["segments"]["teacher"] == {
+        **_clip().cache_key(),
+        "text": {"template": "a photo of {}"},
+    }
+    assert key(_clip(), top_k=None) == key(
+        _clip(template="a photo of {}"), top_k=None
+    )  # no ranking, no teacher
 
 
 def test_concept_text_keys_only_when_it_differs_from_names(tmp_path):

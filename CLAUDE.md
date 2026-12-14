@@ -30,10 +30,10 @@ downloads) runs on Modal through `scripts/modal_ops.py`, never on the local mach
 spend never goes beyond the $30 monthly free credit: there is no billing override. Each `launch`
 prices its worst case (timeout × live hourly rate) and refuses without an approved dollar cap
 covering it, or when it does not fit the credit left after the worst cases of recent launches;
-`budget`, `watch` and `ledger` show the spend (`docs/getting-started.md`, *Run on Modal*). Do not
-`modal run` other scripts ad hoc: `koh2020_modal.py`, `speedup_bench_modal.py` and
-`cache_prune_modal.py` bypass the cap, so run them only after the owner approves a dollar estimate
-whose worst case fits the credit left (`modal_ops.py budget`).
+`budget`, `watch` and `ledger` show the spend (`docs/getting-started.md`, *Run on Modal*). Never
+`modal run` or `modal deploy` anything, and never add a second Modal app under `scripts/`:
+`cbm_modal.py` is the only one, started only by `modal_ops.py launch` (a test enforces this). A new
+Modal job is a launch command.
 
 ## Architecture in one paragraph
 <!-- --8<-- [start:architecture] -->
@@ -132,11 +132,12 @@ Kind-specific contracts:
   Implement `concept_text()` when `concept_names` are keys rather than phrases (CUB's
   `has_bill_shape::dagger`). `cache_key()` must include every constructor arg that changes the data.
 - **Backbone**: frozen; set `dim` (and `patch_grid`, `has_text` where applicable).
-  `cache_key()` must identify the weights exactly. Patch and text embeddings must live in the
-  same space as `encode_images`. A network built lazily (on first use) is built under
-  `rng_preserved()`. Set `batch_augment = True` only with an `augment_batch` that draws from the
-  same distributions as `train_transform` (finetune `input: decoded`). Import optional heavy deps
-  (`open_clip`, `transformers`) inside methods, not at module top level.
+  `cache_key()` must identify the weights exactly; an arg that changes only `encode_text` (a prompt
+  template) goes in `text_key()` instead, so image-feature caches keep their key. Patch and text
+  embeddings must live in the same space as `encode_images`. A network built lazily (on first use)
+  is built under `rng_preserved()`. Set `batch_augment = True` only with an `augment_batch` that
+  draws from the same distributions as `train_transform` (finetune `input: decoded`). Import
+  optional heavy deps (`open_clip`, `transformers`) inside methods, not at module top level.
 - **Generation**: subclass `ConceptLayer`, implement `represent` and set `rep_dim`; concept
   predictions stay in target space so interventions keep working. Set `represent_uses_x = False`
   if `represent` ignores `x`; change the scores in `logits_from_normalized`, not `concept_logits`.

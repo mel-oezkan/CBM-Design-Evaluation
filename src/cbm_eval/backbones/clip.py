@@ -43,6 +43,11 @@ class CLIPBackbone(Backbone):
     def cache_key(self):
         return {"name": "clip", "model": self.model_name, "pretrained": self.pretrained}
 
+    def text_key(self):
+        return (
+            {} if self.template == "{}" else {"template": self.template}
+        )  # "{}" keeps older keys valid
+
     def transform(self):
         return self._preprocess
 

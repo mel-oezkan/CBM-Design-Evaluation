@@ -154,6 +154,16 @@ def test_intervention_with_full_ground_truth_uses_targets(base_cfg):
     assert torch.equal(c_hat, gt)
 
 
+def test_linear_probe_scores_the_features_without_concepts(base_cfg):
+    grid = [1e-3, 1e-1]
+    cfg = base_cfg.with_overrides({"evaluation": [{"name": "shift"}, {"name": "linear_probe", "l2": grid}]})
+    m = run(cfg, save=False).metrics
+    assert m["linear_probe.l2"] in grid
+    assert m["linear_probe.test.acc"] > 0.5  # 4 classes -> chance is 0.25
+    probe_keys = {k.removeprefix("linear_probe.") for k in m if k.startswith("linear_probe.")} - {"l2"}
+    assert probe_keys == {k.removeprefix("shift.") for k in m if k.startswith("shift.")}
+
+
 def test_sweep_skips_existing_and_records_failures(base_cfg):
     store = ResultsStore(base_cfg.paths["results"])
     cheap = base_cfg.with_overrides({"evaluation": [{"name": "shift"}]})
