@@ -95,6 +95,12 @@ class PipelineBuilder:
                 f"use a bag-aware predictor such as {{name: mil}}, not '{st['predictor']['name']}' "
                 "(or a generation that pools the bag, such as {name: cross_attention})"
             )
+        if self.training.needs_attention and not pools:
+            raise ValueError(
+                f"`training: {st['training']['name']}` steers the concepts' attention over patches, but "
+                f"`generation: {st['generation']['name']}` has none; use `generation: {{name: "
+                "cross_attention}` with `instances: {name: patches}`"
+            )
         if self.training.needs_aux and self.instances is not None:
             raise ValueError(
                 "`stages.training.aux` trains on image-level features of the backbone's auxiliary tap; "

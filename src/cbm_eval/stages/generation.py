@@ -141,18 +141,25 @@ class CrossAttentionLayer(ScoreLayer):
                 self.keys.weight.copy_(torch.eye(in_dim))
             self.keys.requires_grad_(not self.frozen)
 
-    def _attention(self, x_norm: torch.Tensor) -> torch.Tensor:
-        """(N, M, D) standardized tokens -> (N, M, K) attention, softmax over M."""
+    def _similarity(self, x_norm: torch.Tensor) -> torch.Tensor:
+        """(N, M, D) standardized tokens -> (N, M, K) key-query cosine / temperature."""
         if x_norm.dim() != 3:
             raise ValueError(_UNPADDED + f"; it got shape {tuple(x_norm.shape)}")
         keys = x_norm * self.x_std  # z - mu (raw z when standardize is off)
         if self.keys is not None:
             keys = self.keys(keys)
         sim = F.normalize(keys, dim=-1) @ F.normalize(self.queries, dim=-1).T
-        return (sim / self.temperature).softmax(1)
+        return sim / self.temperature
+
+    def _attention(self, x_norm: torch.Tensor) -> torch.Tensor:
+        """(N, M, D) standardized tokens -> (N, M, K) attention, softmax over M."""
+        return self._similarity(x_norm).softmax(1)
 
     def attention(self, x: torch.Tensor) -> torch.Tensor:
         return self._attention(self.normalize(x))
+
+    def log_attention_from_normalized(self, x_norm: torch.Tensor) -> torch.Tensor:
+        return self._similarity(x_norm).log_softmax(1)
 
     def _raw_scores(self, x_norm: torch.Tensor) -> torch.Tensor:
         """(N, M, D) -> (N, K) attention-weighted patch scores, before dropout and calibration."""
@@ -262,11 +269,12 @@ class CrossAttention(_LinearOptions):
     encoder of a CLIP backbone, or ``ConceptSet.vectors``); ``learned`` draws them at random.
     ``train_queries`` and ``key_proj`` (a D x D key map, identity at start) make the attention
     trainable; with both off, the map is the fixed cosine between text and centered patch tokens. ``temperature`` sharpens the
-    softmax over patches. The attention is unsupervised: only the concept and task losses train it.
+    softmax over patches. Only the concept and task losses train the attention, unless the training
+    stage steers it to the annotated parts (``training: sequential_steered``).
 
     Related to the Concept Transformer (Rigotti et al., ICLR 2022), which also scores concepts by
     cross-attention over patch tokens; here the backbone stays frozen, the queries can start from
-    text, and the attention gets no part supervision.
+    text, and part supervision of the attention is optional.
     """
 
     pools_instances = True

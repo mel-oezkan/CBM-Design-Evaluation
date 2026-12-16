@@ -206,6 +206,13 @@ class ConceptLayer(nn.Module):
             f"{type(self).__name__} scores each instance; it has no attention map"
         )
 
+    def log_attention_from_normalized(self, x_norm: torch.Tensor) -> torch.Tensor:
+        """Log of ``attention`` for features already passed through ``normalize``, computed without
+        underflow; a training stage with ``needs_attention`` puts its loss on it."""
+        raise NotImplementedError(
+            f"{type(self).__name__} scores each instance; it has no attention map"
+        )
+
 
 class Generation(ABC):
     """Chooses the concept representation passed to the predictor (scalar, embedding, binary).
@@ -282,11 +289,14 @@ class Training(ABC):
     ``ctx.aux_features``) and ``encoder`` carries it (``Backbone.encoder(aux=True)``).
     ``needs_batch_augment``: when True, the stage augments decoded image batches with the backbone's
     ``augment_batch`` (``Backbone.batch_augment``).
+    ``needs_attention``: when True, the stage trains the concept layer's attention map, so it needs a
+    generation that attends over patches (``Generation.pools_instances``).
     """
 
     trains_backbone: bool = False
     needs_aux: bool = False
     needs_batch_augment: bool = False
+    needs_attention: bool = False
     num_workers: int = 0
 
     @abstractmethod

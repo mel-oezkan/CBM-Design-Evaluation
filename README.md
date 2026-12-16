@@ -44,7 +44,7 @@ per-config means and the effect of each design choice with confidence intervals.
 | Alignment | `clip`, `weights`, `dino`, `human`, `segment_clip` |
 | Generation | `scores`, `logits`, `embeddings` (CEM), `boc`, `cross_attention` (per-concept attention over patches) |
 | Predictor | `sparse`, `dense`, `residual`, `mil` |
-| Training | `independent`, `sequential`, `joint` (+ `*_weighted`); options `finetune:`, `aux:` |
+| Training | `independent`, `sequential`, `joint` (+ `*_weighted`), `sequential_steered` (attention on annotated parts); options `finetune:`, `aux:` |
 
 - **Datasets:** Waterbirds, CUB, MetaShift, CIFAR-10 / CIFAR-100, synthetic
 - **Backbones:** OpenCLIP, DINOv2, ResNet, Inception-v3, VGG, toy

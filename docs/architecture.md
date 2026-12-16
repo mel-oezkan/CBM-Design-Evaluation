@@ -31,7 +31,7 @@ before generation because the concept layer is built from the aligned concepts.
 [**Alignment**<span>CLIP, weights, DINO, human, segment</span><span class="cbm-io">ConceptSet → AlignedConcepts</span>](components.md#alignment){.cbm-node .cbm-stage}
 [**Generation**<span>scores, logits, embeddings (CEM), BoC, cross-attention</span><span class="cbm-io">AlignedConcepts → ConceptLayer</span>](components.md#generation){.cbm-node .cbm-stage}
 [**Predictor**<span>sparse, dense, residual, MIL</span><span class="cbm-io">dims → PredictorHead</span>](components.md#predictor){.cbm-node .cbm-stage}
-[**Training**<span>independent, sequential, joint (+ weighted)</span><span class="cbm-io">layer + head → log</span>](components.md#training){.cbm-node .cbm-stage}
+[**Training**<span>independent, sequential, joint (+ weighted, steered)</span><span class="cbm-io">layer + head → log</span>](components.md#training){.cbm-node .cbm-stage}
 </div>
 </div>
 <div class="cbm-arrow"></div>
@@ -113,7 +113,7 @@ patch features.
 | Generation | `scores`, `logits`, `embeddings` (CEM), `boc`, `cross_attention` (patch bags) | `build(in_dim, aligned) -> ConceptLayer` |
 | Alignment | `clip`, `weights`, `dino`, `human`, `segment_clip` (instance bags) | `fit(concepts, ctx) -> AlignedConcepts` |
 | Predictor | `sparse`, `dense`, `residual`, `mil` (instance bags) | `build(rep_dim, n_classes, feat_dim) -> PredictorHead` |
-| Training | `independent`, `sequential`, `joint` (+ `*_weighted`: imbalance-weighted concept BCE) | `fit(layer, head, aligned, ctx) -> log` |
+| Training | `independent`, `sequential`, `joint` (+ `*_weighted`: imbalance-weighted concept BCE), `sequential_steered` (`cross_attention` attention steered to part keypoints) | `fit(layer, head, aligned, ctx) -> log` |
 
 How the stages divide the work:
 
@@ -135,6 +135,8 @@ How the stages divide the work:
   that starts from the concept's text embedding (or `queries: learned`), and reads its score from
   the attended patches. The layer pools the bag itself (`Generation.pools_instances`), so the head
   is an image-level one (`dense`, `sparse`), and the localization evaluators score the attention.
+  The concept loss alone trains the attention, unless `training: {name: sequential_steered}` also
+  steers it to the annotated parts ([Training](training.md#steering-the-attention)).
 - **Training** fits on cached frozen features by default. With `finetune: {epochs, lr, optimizer,
   momentum, weight_decay, lr_step, lr_gamma, batch_size, patience, augment, num_workers, input, precision,
   channels_last, compile}` it also
