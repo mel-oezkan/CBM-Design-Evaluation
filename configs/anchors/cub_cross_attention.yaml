@@ -8,7 +8,8 @@
 # - the localization maps differ: here the attention over patches (chance: `pointing_chance`),
 #   in cub_human the concept layer applied to patch features (chance: `locality_chance`).
 # `training.device: auto` trains on the GPU: the patch bags are ~6k x 196 x 512 per split. localization / keypoint_distance score the attention map.
-# Owner's calls (2026-12-14): text queries first, frozen backbone, no attention supervision yet.
+# Owner's calls (2026-12-14): text queries first, frozen backbone, no attention supervision here.
+# configs/ablations/cub_attention_steering.yaml adds it (`training: sequential_steered`).
 name: cub_cross_attention
 dataset: {name: cub, root: data/CUB_200_2011}
 backbone: {name: clip, model: ViT-B-16, pretrained: openai}

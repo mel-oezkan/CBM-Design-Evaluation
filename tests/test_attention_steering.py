@@ -135,6 +135,11 @@ def test_cub_parts_are_mapped_through_the_crop(tmp_path, cub_root):
     assert torch.equal(b.roi[:, k], point_regions(wing[:, None], grid)[:, 0])
     # a concept about the whole bird has no part, so it is never steered
     assert not b.roi[:, aligned.concepts.names.index("has_size::small")].any()
+    # `present` keeps only the pairs whose concept target is 1 (on the synthetic data both gates agree)
+    builder.training.attention_gate = "present"
+    present = builder.training._batch(ctx, aligned, "train").roi
+    assert torch.equal(present, b.roi & (b.t > 0.5)[..., None])
+    assert present.any() and not torch.equal(present, b.roi)
     assert "keypoint_distance.dist" in run(cfg, save=False).metrics
 
 
