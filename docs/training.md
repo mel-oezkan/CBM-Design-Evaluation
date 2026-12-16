@@ -177,6 +177,31 @@ Change them in the config, never in the code: `{name: joint, concept_weight: 0.1
 `finetune`, `augment` and `aux` take a mapping of their own options. An empty mapping (`finetune: {}`)
 turns the option on with its defaults. Only `null`, or no key, turns it off.
 
+### Steering the attention
+
+`generation: cross_attention` learns where each concept looks from the concept loss alone, so nothing
+makes "blue wing color" look at the wing. `training: {name: sequential_steered}` adds a term to the
+loss of step 1. It reads the dataset's part keypoints (CUB) on the train and val images:
+
+`loss = concept loss + attention_weight × mean(−log(attention mass on the concept's part))`
+
+For example, a concept with 2% of its attention on the wing pays −log 0.02 = 3.9, and one with 80%
+pays 0.22. Step 2 and the trained model are the same as for `sequential`: at test time no keypoints
+are needed.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `attention_weight` | 1.0 | weight of the steering term |
+| `attention_radius` | 1 | the part is every patch within this many cells of a visible keypoint (1: 3 × 3 patches) |
+| `attention_gate` | `visible` | which (image, concept) pairs are steered: `visible`, every concept whose part is visible; `present`, only those whose concept target is also 1 |
+
+The keypoints go through the backbone's resize and centre crop, so they match the patches of CLIP too.
+Concepts without a part (CUB's `has_size`, `has_shape`, `has_primary_color`) and images where the part
+is hidden or cropped away are not steered. The validation loss that selects the epoch includes the
+term, so `concept_val_loss` cannot be compared with that of a `sequential` run. Compare the concept
+accuracy (`val_acc` in the history) instead. `concept_attention_val_loss` in the training log is the
+term itself, before weighting.
+
 ## Instance bags
 
 With `instances:`, inputs are `(N, M, D)`: M segments or patches per image, plus a mask that marks

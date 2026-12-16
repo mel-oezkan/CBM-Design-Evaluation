@@ -85,6 +85,15 @@ def map_points(
     return pts
 
 
+def point_regions(points: torch.Tensor, grid: int, radius: int = 1) -> torch.Tensor:
+    """(N, Q, R, 2) normalized (x, y), NaN if not visible -> (N, Q, grid * grid) bool: the patches
+    (row-major) within ``radius`` cells of the patch that holds any of a group's visible points."""
+    cell = (points * grid).floor().clamp(max=grid - 1)
+    c = torch.arange(grid, device=points.device)
+    near = (c - cell[..., None]).abs() <= radius  # (N, Q, R, 2, grid); False for NaN
+    return (near[..., 1, :, None] & near[..., 0, None, :]).any(2).flatten(-2)
+
+
 def map_mask(
     mask: np.ndarray, size: tuple[int, int], ops: list[Op], seg_size: int
 ) -> torch.Tensor:

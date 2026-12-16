@@ -26,6 +26,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import dataclasses
+import math
 import time
 from dataclasses import dataclass
 from typing import Callable, Iterator
@@ -37,10 +38,12 @@ from torch.utils.data import ConcatDataset, DataLoader
 from torch.utils.data import Dataset as TorchDataset
 
 from ..backbones.augment import PaddedImages, pad_images
+from ..data.parts import point_regions
 from ..registry import TRAINING
 from ..structures import Bag
 from ..utils import resolve_device, stable_hash
 from .base import AlignedConcepts, ConceptLayer, PredictorHead, Training
+from .common import match_names
 
 CONCEPT_LOSSES = ("auto", "mse", "bce", "cosine")
 SELECTIONS = ("val_loss", "val_acc", "train_acc")
@@ -119,6 +122,8 @@ class Batch:
     ``x`` (and ``xn``) are None once neither the concept layer nor the head reads them.
     ``xa`` (N, D_aux) are auxiliary-tap features (training ``aux:``); only batches that are trained on carry them.
     ``views`` (N, V, D) are augmented copies of ``x`` (training ``augment:``); ``view`` picks one per image.
+    ``roi`` (N, K, M) bool are the patches each concept should attend to (``sequential_steered``); all
+    False where a concept is not steered.
     """
 
     x: torch.Tensor | None
@@ -129,6 +134,7 @@ class Batch:
     z: torch.Tensor | None = None
     xa: torch.Tensor | None = None
     views: torch.Tensor | None = None
+    roi: torch.Tensor | None = None
 
     def __len__(self) -> int:
         return len(self.y)
@@ -195,7 +201,7 @@ class Batch:
         return dataclasses.replace(self, x=x, xn=layer.normalize(x), views=None)
 
     def without_x(self) -> "Batch":
-        return dataclasses.replace(self, x=None, xn=None, xa=None, views=None)
+        return dataclasses.replace(self, x=None, xn=None, xa=None, views=None, roi=None)
 
 
 OPTIMIZERS = ("adam", "sgd")
@@ -979,6 +985,12 @@ class _Base(Training):
             return None
         return ctx.augmented(split, a.views, a.seed, a.batch_size, a.num_workers)
 
+    def _batch(
+        self, ctx, aligned: AlignedConcepts, split: str, aux: bool = False
+    ) -> Batch:
+        """A whole split as one ``Batch``; a variant whose loss reads more per image adds it here."""
+        return _batch(ctx, aligned, split, aux=aux)
+
     def fit(self, layer, head, aligned, ctx, encoder=None):
         device = resolve_device(self.device)
         self._history = (
@@ -1000,9 +1012,9 @@ class _Base(Training):
                 "`predictor: dense`); remove `aux:` for this combination"
             )
         aux = self.aux is not None
-        tr = _batch(ctx, aligned, "train", aux=aux)
+        tr = self._batch(ctx, aligned, "train", aux=aux)
         # frozen val tap features only for a frozen phase that trains on val; fine-tuning taps the encoder itself
-        va = _batch(
+        va = self._batch(
             ctx,
             aligned,
             "val",
@@ -1354,6 +1366,125 @@ class Sequential(_Base):
                 ]
             )
         return dataclasses.replace(b, z=z)
+
+
+@TRAINING.register("sequential_steered")
+class SequentialSteered(Sequential):
+    """``sequential`` with the concept attention steered to the annotated parts: step 1 minimizes
+
+        concept loss + attention_weight * mean over steered (image, concept) pairs of
+                       -log(sum of the concept's attention on the patches of its part)
+
+    The part's patches are those within ``attention_radius`` cells of a visible keypoint of any part the
+    concept belongs to (1: 3 x 3 patches), mapped through the backbone's resize and crop
+    (``Context.parts``). ``attention_gate`` says which pairs are steered: ``visible`` (every concept
+    whose part is visible, present or not: "is the wing blue?" needs the wing either way) or
+    ``present`` (only where the concept's training target is also 1). Concepts without a part, and
+    images where it is hidden or cropped away, keep the concept loss alone. Keypoints are read on train
+    and val only; the model needs none at test time. The validation loss that selects the epoch
+    includes the steering term; the log's ``concept_attention_val_loss`` is that term before weighting.
+
+    Follows the explanation loss of the Concept Transformer (Rigotti et al., ICLR 2022), with two
+    deviations: the loss is the log of the attention mass on the part, not a squared distance to a
+    target map, so it does not prescribe how attention spreads inside the part and keeps a useful
+    gradient when almost no attention is there; and concepts can be steered where they are absent.
+    """
+
+    needs_attention = True
+
+    def __init__(
+        self,
+        attention_weight: float = 1.0,
+        attention_radius: int = 1,
+        attention_gate: str = "visible",
+        **kw,
+    ):
+        super().__init__(**kw)
+        if attention_weight <= 0:
+            raise ValueError(
+                "`stages.training.attention_weight` must be positive; use `training: {name: sequential}` "
+                "to train without steering"
+            )
+        if attention_radius < 0:
+            raise ValueError(
+                "`stages.training.attention_radius` must be 0 (the keypoint's patch) or more"
+            )
+        if attention_gate not in ("visible", "present"):
+            raise ValueError(
+                f"Unknown `stages.training.attention_gate` '{attention_gate}' (use visible or present)"
+            )
+        self.attention_weight, self.attention_radius, self.attention_gate = (
+            attention_weight,
+            attention_radius,
+            attention_gate,
+        )
+
+    def fit(self, layer, head, aligned, ctx, encoder=None):
+        if not aligned.has_targets or layer.frozen:
+            raise ValueError(
+                "`training: sequential_steered` steers the attention while the concept layer trains on "
+                "concept targets, and this alignment has none; use e.g. `alignment: {name: human}`"
+            )
+        return super().fit(layer, head, aligned, ctx, encoder)
+
+    def _batch(self, ctx, aligned, split, aux=False):
+        b = super()._batch(ctx, aligned, split, aux=aux)
+        return dataclasses.replace(b, roi=self._roi(ctx, aligned, split, b))
+
+    def _roi(self, ctx, aligned: AlignedConcepts, split: str, b: Batch) -> torch.Tensor:
+        """(N, K, M) bool: the patches concept k should attend to in image n; all False if not steered."""
+        if not ctx.instances(split).grid_aligned:
+            raise ValueError(
+                "`training: sequential_steered` needs one instance per patch; use "
+                "`instances: {name: patches}`"
+            )
+        parts = ctx.parts(split)
+        names = ctx.dataset.concept_names
+        idx = match_names(aligned.concepts.names, names)
+        matched = [(k, j) for k, j in enumerate(idx) if j is not None]
+        members = torch.zeros(
+            len(idx), 0 if parts is None else len(parts.keypoint_groups)
+        )  # (K, Q)
+        if parts is not None and matched:
+            ks, js = map(list, zip(*matched))
+            members[ks] = parts.concept_keypoints[js].float()
+        if not members.any():
+            raise ValueError(
+                f"`training: sequential_steered` found no concept with part keypoints in dataset "
+                f"'{ctx.dataset.name}'; use a dataset with part annotations and its own concepts "
+                "(`cub` with `discovery: {name: dataset}`), or `training: {name: sequential}`"
+            )
+        regions = point_regions(
+            parts.points, math.isqrt(b.x.shape[1]), self.attention_radius
+        )  # (N, Q, M)
+        roi = torch.einsum("nqm,kq->nkm", regions.float(), members) > 0
+        if self.attention_gate == "present":
+            if aligned.target_type != "binary":
+                raise ValueError(
+                    "`stages.training.attention_gate: present` needs binary concept targets (e.g. "
+                    "`alignment: {name: human}`); use `attention_gate: visible`"
+                )
+            roi &= (b.t > 0.5)[..., None]
+        return roi
+
+    def _attention_loss(self, layer: ConceptLayer, b: Batch) -> torch.Tensor:
+        """Mean over the steered (image, concept) pairs of -log(attention mass on the part)."""
+        on = b.roi.any(-1)  # (N, K)
+        if not on.any():
+            return b.x.new_zeros(())
+        log_alpha = layer.log_attention_from_normalized(b.normalized(layer))
+        log_alpha = log_alpha.transpose(1, 2)[on]  # (pairs, M)
+        return -log_alpha.masked_fill(~b.roi[on], float("-inf")).logsumexp(-1).mean()
+
+    def _concept_loss(self, layer, b, logits=None):
+        loss = super()._concept_loss(layer, b, logits)
+        return loss + self.attention_weight * self._attention_loss(layer, b)
+
+    def _fit_concepts(self, layer, aligned, tr, va, seed, feed=None, aux_head=None):
+        log = super()._fit_concepts(layer, aligned, tr, va, seed, feed, aux_head)
+        with torch.no_grad():
+            log["concept_attention_val_loss"] = float(self._attention_loss(layer, va))
+        return log
 
 
 @TRAINING.register("independent")

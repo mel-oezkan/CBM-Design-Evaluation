@@ -1,0 +1,17 @@
+# Does steering the cross-attention to the annotated parts make the concepts look at them, and what does
+# it do to accuracy? Same layer and data as configs/anchors/cub_cross_attention.yaml; the arms differ
+# only in the training stage (the grid never runs the anchor's own 200-epoch spec):
+# - `sequential`: unsteered, the control;
+# - `sequential_steered` at two weights: the steering term in step 1 (docs/training.md).
+# `epochs: 2000` in every arm, because in the first run (seed 0, 200 epochs) the head was still
+# improving at the cap; early stopping (patience 10) ends each phase.
+# Read `keypoint_distance` first: it maps the keypoints as the steering does. `localization` scores CLIP
+# maps against slightly shifted regions (issue #120), equally for every arm.
+anchor: ../anchors/cub_cross_attention.yaml
+mode: grid
+seeds: [0, 1, 2]
+factors:
+  stages.training:
+    - {name: sequential, device: auto, epochs: 2000}
+    - {name: sequential_steered, device: auto, epochs: 2000, attention_weight: 1.0}
+    - {name: sequential_steered, device: auto, epochs: 2000, attention_weight: 0.1}
